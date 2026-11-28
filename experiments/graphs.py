@@ -10,7 +10,6 @@ import gzip
 import io
 import math
 import os
-import random
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -18,98 +17,201 @@ from typing import Callable
 
 import numpy as np
 import scipy.sparse as sp
+from numba import njit
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 
 # ------------------------------------------------------------------------------------------- generators
-def erdos_renyi(n, p, seed=0):
-    rnd = random.Random(seed)
-    return n, [(u, v) for u in range(n) for v in range(u + 1, n) if rnd.random() < p]
-
-
-def watts_strogatz(n, k, beta, seed=0):
-    """Ring with k/2 neighbors on each side; each ring edge is rewired with probability beta."""
-    rnd = random.Random(seed)
-    edges = {(min(u, (u + d) % n), max(u, (u + d) % n)) for u in range(n) for d in range(1, k // 2 + 1)}
-    for u in range(n):
-        for d in range(1, k // 2 + 1):
-            if rnd.random() < beta:
-                edges.discard(tuple(sorted((u, (u + d) % n))))
-                while True:
-                    w = rnd.randrange(n)
-                    if w != u and (min(u, w), max(u, w)) not in edges:
-                        edges.add((min(u, w), max(u, w)))
-                        break
-    return n, sorted(edges)
-
-
-def barabasi_albert(n, m, seed=0):
-    """Preferential attachment from a clique on m + 1 vertices, m edges per new vertex."""
-    rnd = random.Random(seed)
-    edges = {(u, v) for u in range(m + 1) for v in range(u + 1, m + 1)}
-    mult = [u for u in range(m + 1) for _ in range(m)]        # every vertex, once per unit of degree
-    for new in range(m + 1, n):
-        targets = set()
-        while len(targets) < m:
-            t = mult[rnd.randrange(len(mult))]
-            if t != new:
-                targets.add(t)
-        for t in targets:
-            edges.add((min(new, t), max(new, t)))
-            mult += [t, new]
-    return n, sorted(edges)
-
-
-def random_geometric(n, r, seed=0):
-    """Points uniform in the unit square, joined at Euclidean distance below r."""
-    rnd = random.Random(seed)
-    pts = [(rnd.random(), rnd.random()) for _ in range(n)]
-    edges = []
-    for u in range(n):
-        for v in range(u + 1, n):
-            dx = pts[u][0] - pts[v][0]; dy = pts[u][1] - pts[v][1]
-            if dx * dx + dy * dy < r * r:
-                edges.append((u, v))
-    return n, edges
-
-
-def random_regular(n, d, seed=0):
-    """Configuration model with rejection: pair the stubs, restart on a dead end."""
-    rnd = random.Random(seed)
-    for _ in range(128):
-        stubs = [u for u in range(n) for _ in range(d)]
-        rnd.shuffle(stubs)
-        edges = set()
-        while stubs:
-            u = stubs.pop()
-            k = next((k for k, v in enumerate(stubs) if v != u and (min(u, v), max(u, v)) not in edges), None)
-            if k is None:
-                break
-            v = stubs.pop(k)
-            edges.add((min(u, v), max(u, v)))
+# Every generator is seeded: the same arguments and seed give the same graph, through NumPy's default_rng or, in
+# the compiled loops, Numba's generator seeded at the start of the call. Each returns (n, edges): an (m, 2) int64
+# array of unique pairs (u, v), u < v, in lexicographic order. tests/test_graphs.py checks all of this.
+@njit(cache=True)
+def _canon_sorted(n, u, v):
+    cnt = np.zeros(n + 1, np.int64)                       # counting sort by the smaller endpoint
+    for t in range(len(u)):
+        if u[t] != v[t]:
+            cnt[min(u[t], v[t]) + 1] += 1
+    for x in range(n):
+        cnt[x + 1] += cnt[x]
+    hi, pos = np.empty(cnt[n], np.int64), cnt[:n].copy()
+    for t in range(len(u)):
+        if u[t] != v[t]:
+            a = min(u[t], v[t])
+            hi[pos[a]] = max(u[t], v[t]); pos[a] += 1
+    out, e = np.empty((cnt[n], 2), np.int64), 0
+    for a in range(n):                                    # then each row: insertion sort, or np.sort for hubs
+        r = hi[cnt[a]:cnt[a + 1]]
+        if len(r) > 32:
+            r[:] = np.sort(r)
         else:
-            if len(edges) == n * d // 2:
-                return n, sorted(edges)
-    raise RuntimeError("no simple d-regular graph after 128 attempts")
+            for t in range(1, len(r)):
+                x, s = r[t], t - 1
+                while s >= 0 and r[s] > x:
+                    r[s + 1] = r[s]; s -= 1
+                r[s + 1] = x
+        for t in range(len(r)):
+            if t == 0 or r[t] != r[t - 1]:
+                out[e, 0] = a; out[e, 1] = r[t]; e += 1
+    return out[:e]
+
+
+def _canon(n, u, v):
+    """Unique pairs (min, max) of the pairs (u, v) without loops, in lexicographic order (linear time)."""
+    return _canon_sorted(int(n), np.ascontiguousarray(u, np.int64), np.ascontiguousarray(v, np.int64))
+
+
+def _bernoulli(N, p, rng):
+    """Sorted positions of the successes among N independent Bernoulli(p) trials, drawn as geometric gaps
+    (Batagelj and Brandes), in time proportional to the successes."""
+    if p <= 0 or N <= 0:
+        return np.empty(0, np.int64)
+    out, last = [], -1
+    while True:
+        pos = last + np.cumsum(rng.geometric(min(p, 1.0), int(N * p + 6 * math.sqrt(N * p) + 16)))
+        out.append(pos[pos < N])
+        if pos[-1] >= N:
+            return np.concatenate(out)
+        last = int(pos[-1])
+
+
+def _pairs(k, n):
+    """The pairs (u, v), u < v, at the positions k of the row-major list of the pairs of 0..n-1."""
+    u = np.arange(n, dtype=np.int64)
+    first = u * n - u * (u + 1) // 2                     # position of (u, u + 1)
+    u = np.searchsorted(first, k, side="right") - 1
+    return np.stack((u, k - first[u] + u + 1), axis=1)
+
+
+def erdos_renyi(n, p, seed=0):
+    """G(n, p): every pair independently with probability p."""
+    return n, _pairs(_bernoulli(n * (n - 1) // 2, p, np.random.default_rng(seed)), n)
 
 
 def sbm(sizes, p_in, p_out, seed=0):
     """Stochastic block model: probability p_in within a block and p_out between blocks."""
-    rnd = random.Random(seed)
-    off = [0]
-    for s in sizes:
-        off.append(off[-1] + s)
-    edges = []
-    for a in range(len(sizes)):
-        for b in range(a, len(sizes)):
-            p = p_in if a == b else p_out
-            for u in range(off[a], off[a + 1]):
-                for v in range(u + 1 if a == b else off[b], off[b + 1]):
-                    if rnd.random() < p:
-                        edges.append((u, v))
-    return off[-1], sorted(edges)
+    rng = np.random.default_rng(seed)
+    off = np.concatenate(([0], np.cumsum(sizes))).astype(np.int64)
+    parts = []
+    for a, sa in enumerate(sizes):
+        parts.append(off[a] + _pairs(_bernoulli(sa * (sa - 1) // 2, p_in, rng), sa))
+        for b in range(a + 1, len(sizes)):
+            k = _bernoulli(sa * sizes[b], p_out, rng)
+            parts.append(np.stack((off[a] + k // sizes[b], off[b] + k % sizes[b]), axis=1))
+    E = np.vstack(parts)
+    return int(off[-1]), _canon(int(off[-1]), E[:, 0], E[:, 1])
+
+
+def random_geometric(n, r, seed=0):
+    """Points uniform in the unit square, joined at Euclidean distance below r (pairs found by a k-d tree)."""
+    x = np.random.default_rng(seed).random((n, 2))
+    e = cKDTree(x).query_pairs(r * (1 + 1e-9), output_type="ndarray").reshape(-1, 2)
+    d = x[e[:, 0]] - x[e[:, 1]]
+    e = e[d[:, 0] * d[:, 0] + d[:, 1] * d[:, 1] < r * r]
+    return n, _canon(n, e[:, 0], e[:, 1])
+
+
+@njit(cache=True)
+def _barabasi_albert(n, m, seed):
+    np.random.seed(seed)
+    E = np.empty((m * (m + 1) // 2 + (n - m - 1) * m, 2), np.int64)
+    e = 0
+    for u in range(m + 1):                                # the initial clique
+        for v in range(u + 1, m + 1):
+            E[e, 0] = u; E[e, 1] = v; e += 1
+    T = np.empty(m, np.int64)
+    for new in range(m + 1, n):
+        t = 0
+        while t < m:                                      # an endpoint of a uniform edge: degree-proportional
+            z = np.random.randint(0, 2 * e)
+            x = E[z >> 1, z & 1]
+            if not np.any(T[:t] == x):
+                T[t] = x; t += 1
+        for s in range(m):
+            E[e, 0] = T[s]; E[e, 1] = new; e += 1
+    return E
+
+
+def barabasi_albert(n, m, seed=0):
+    """Preferential attachment from a clique on m + 1 vertices: every new vertex joins m distinct earlier
+    vertices, each chosen with probability proportional to its degree."""
+    E = _barabasi_albert(n, m, seed)
+    return n, _canon(n, E[:, 0], E[:, 1])
+
+
+@njit(cache=True)
+def _watts_strogatz(n, k, beta, seed):
+    np.random.seed(seed)
+    E = set()
+    for u in range(n):
+        for d in range(1, k // 2 + 1):
+            E.add(min(u, (u + d) % n) * n + max(u, (u + d) % n))
+    for u in range(n):
+        for d in range(1, k // 2 + 1):
+            if np.random.random() < beta:
+                E.discard(min(u, (u + d) % n) * n + max(u, (u + d) % n))
+                while True:
+                    w = np.random.randint(0, n)
+                    if w != u and min(u, w) * n + max(u, w) not in E:
+                        E.add(min(u, w) * n + max(u, w))
+                        break
+    keys = np.empty(len(E), np.int64)
+    for t, key in enumerate(E):
+        keys[t] = key
+    return keys
+
+
+def watts_strogatz(n, k, beta, seed=0):
+    """Ring with k/2 neighbors on each side; each ring edge (u, u + d) is rewired with probability beta to
+    (u, w), w uniform among the vertices that create no loop or multiple edge."""
+    keys = np.sort(_watts_strogatz(n, k, beta, seed))
+    return n, np.stack((keys // n, keys % n), axis=1)
+
+
+@njit(cache=True)
+def _random_regular(n, d, seed):
+    np.random.seed(seed)
+    for attempt in range(1000):
+        S = np.repeat(np.arange(n), d)
+        np.random.shuffle(S)
+        E = set()
+        top = n * d
+        while top > 0:                                    # pair the last stub with a suitable one
+            u, j = S[top - 1], -1
+            for trial in range(32):
+                c = np.random.randint(0, top - 1)
+                if S[c] != u and min(u, S[c]) * n + max(u, S[c]) not in E:
+                    j = c
+                    break
+            if j < 0:
+                for c in range(top - 1):
+                    if S[c] != u and min(u, S[c]) * n + max(u, S[c]) not in E:
+                        j = c
+                        break
+            if j < 0:
+                break                                     # a dead end: start again
+            E.add(min(u, S[j]) * n + max(u, S[j]))
+            S[j] = S[top - 2]
+            top -= 2
+        if top == 0:
+            keys = np.empty(len(E), np.int64)
+            for t, key in enumerate(E):
+                keys[t] = key
+            return keys
+    return np.empty(0, np.int64)
+
+
+def random_regular(n, d, seed=0):
+    """Random d-regular graph: the stubs, in random order, are paired with random partners that create no loop
+    or multiple edge, starting again on a dead end."""
+    if (n * d) % 2 or d >= n:
+        raise ValueError("a d-regular graph on n vertices needs n d even and d < n")
+    keys = np.sort(_random_regular(n, d, seed))
+    if len(keys) != n * d // 2:
+        raise RuntimeError("no simple d-regular graph after 1000 attempts")
+    return n, np.stack((keys // n, keys % n), axis=1)
 
 
 def hyperbolic(n, R, alpha, T, seed=0):
@@ -137,14 +239,21 @@ def hyperbolic(n, R, alpha, T, seed=0):
                 mask = tile.random(size=p.shape) < p
             ii, jj = np.nonzero(np.triu(mask, k=1) if i0 == j0 else mask)
             parts.append(np.stack((i0 + ii, j0 + jj), axis=1))
-    return n, np.vstack(parts)
+    E = np.vstack(parts)
+    return n, _canon(n, E[:, 0], E[:, 1])
+
+
+def warmup():
+    """Compile the generators that Numba compiles, so that tasks share the cache instead of racing to write it."""
+    for f in (lambda: barabasi_albert(30, 2, 0), lambda: watts_strogatz(30, 4, 0.2, 0), lambda: random_regular(30, 4, 0)):
+        largest_component(*f())
 
 
 # -------------------------------------------------------------------------------- largest component
 def largest_component(n, edges):
     """Largest connected component, relabeled 0..n'-1, with unique edges (u, v), u < v."""
     e = np.asarray(edges, dtype=np.int64).reshape(-1, 2)
-    e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], axis=1), axis=0)
+    e = _canon(n, e[:, 0], e[:, 1])
     if len(e) == 0:
         return 0, e
     _, lab = connected_components(sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)

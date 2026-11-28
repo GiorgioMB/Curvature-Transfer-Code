@@ -151,6 +151,7 @@ def gather():
 def warmup():
     """Compile every kernel on a small graph, so that the tasks share the numba cache instead of racing."""
     from tqbound import bf, bm_tlw, lower_and_relaxed, screen_then_solve, tq_lazy, upper_end
+    graphs.warmup()
     n, E = graphs.barabasi_albert(60, 3, 1)
     g, ge, ip, ix = S.build(n, np.array(E, np.int64))
     tq_lazy(ip, ix, ge); bf(ip, ix, ge); bm_tlw(ip, ix, ge)

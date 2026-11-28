@@ -31,8 +31,12 @@ formalization of the theorems is in [BF-OR-Lean](https://github.com/GiorgioMB/BF
 
 ```bash
 uv sync --frozen --extra experiments --extra dev      # or: pip install -e ".[experiments,dev]"
-uv run python -m pytest -q tests/test_tq.py            # 13 checks against orcut, about a minute
+uv run python -m pytest -q tests                       # 37 checks, under a minute once the kernels are compiled
 ```
+
+`tests/test_tq.py` checks the bounds against orcut; `tests/test_graphs.py` checks that the generators are
+seeded (the same seed gives the same graph, in any process), that they sample the models they claim, and pins
+the random graphs of the paper by a hash.
 
 ## Run
 
@@ -71,4 +75,4 @@ the code availability statement.
 | `experiments/steps.py` | the experiments, one function per task |
 | `experiments/paper.py` | the numbers, tables, and figures of the paper |
 | `main.py`, `slurm/` | planning, running, and gathering the tasks |
-| `tests/test_tq.py` | checks against orcut |
+| `tests/test_tq.py`, `tests/test_graphs.py` | checks against orcut; seeded and correct generators, pinned graphs |
