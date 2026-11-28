@@ -1,24 +1,14 @@
-# Python & Build Artifacts
 .venv/
 __pycache__/
 *.py[cod]
 *.egg-info/
 build/
 dist/
-
-# OS Metadata (macOS)
 .DS_Store
-
-# User Defined / Execution Outputs
 *.nbi
 *.nbc
-experiments/out/
-results/
-/logs/
-/data/
 
 # outputs of the experiments and the download cache
 results/
 logs/
 experiments/data/large/
-__pycache__/

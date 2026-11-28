@@ -1,0 +1,285 @@
+"""The paper's files, from results/: generated/numbers.tex (every \\res and \\resrows key of the manuscript),
+generated/INDEX.md (what each number is and where it comes from), and figures_paper/ (Figures 4 and 5).
+Refuses to write if any check in the results failed: a bound violated on some edge, the chain of Theorem 5.2
+broken, an answer of screen-then-solve that differs from full evaluation, or tasks run with different
+software."""
+import datetime as dt
+import glob
+import json
+import os
+import re
+
+import numpy as np
+
+from . import graphs
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RESULTS, GEN, FIG = (os.path.join(ROOT, d) for d in ("results", "generated", "figures_paper"))
+TIMING = ("kstar", "screening", "sweep", "benchmark")
+
+
+def _all(step):
+    out = []
+    for p in sorted(glob.glob(os.path.join(RESULTS, step, "*.json"))):
+        with open(p) as fh:
+            out.append(json.load(fh))
+    return out
+
+
+def f1(x):
+    return f"{x:.1f}"
+
+
+def f3(x):
+    return f"{x:.3f}"
+
+
+def fint(x):
+    return f"{int(x):,}"
+
+
+def fsec(x):
+    return f"{x:.2f}" if x < 10 else f"{x:.1f}" if x < 100 else f"{x:.0f}"
+
+
+def _join(items):
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _cpu(name):
+    """'Intel(R) Xeon(R) Gold 6248 CPU @ 2.50GHz' -> 'Intel Xeon Gold 6248'."""
+    for junk in ("(R)", "(TM)", "(tm)", " CPU", " Processor"):
+        name = name.replace(junk, "")
+    return " ".join(re.sub(r"\b\d+-Core\b", "", re.sub(r"@.*$", "", name)).split())
+
+
+def _months(starts):
+    a, b = (dt.datetime.fromtimestamp(x) for x in (min(starts), max(starts)))
+    fa, fb = a.strftime("%B %Y"), b.strftime("%B %Y")
+    return fa if fa == fb else f"{a.strftime('%B')}--{fb}" if a.year == b.year else f"{fa}--{fb}"
+
+
+def compute_keys():
+    """The keys of the code availability statement, from the provenance of every task (results/_tasks)."""
+    recs = []
+    for p in sorted(glob.glob(os.path.join(RESULTS, "_tasks", "*.json"))):
+        with open(p) as fh:
+            recs.append(json.load(fh))
+    if not recs:
+        return {}, [], []
+    keys, problems = {}, []
+    core_h = sum(r["wall"] * r["cores"] for r in recs) / 3600
+    mem = max(r["maxrss_gb"] for r in recs)
+    clusters = sorted({r["cluster"] for r in recs if r["cluster"]})
+    keys.update(NumTasks=fint(len(recs)), CoreHours=fint(round(core_h)) if core_h >= 100 else f"{core_h:.1f}",
+                MaxTaskHours=f"{max(r['wall'] for r in recs) / 3600:.1f}",
+                PeakMemGB=f"{mem:.1f}" if mem < 10 else f"{mem:.0f}",
+                ClusterName=_join([c.capitalize() for c in clusters]) if clusters else "a single machine",
+                RunMonth=_months([r["start"] for r in recs]),
+                CPUModels=_join(sorted({_cpu(r["cpu_model"]) for r in recs})))
+    timing = [r for r in recs if r["task"][0] in TIMING]
+    if timing:
+        th, rp = sorted({r["threads"] for r in timing}), sorted({r["reps"] for r in timing})
+        keys.update(TimingCPU=_join(sorted({_cpu(r["cpu_model"]) for r in timing})),
+                    Threads=_join([str(x) for x in th]), Reps=_join([str(x) for x in rp]))
+        if len(th) > 1 or len(rp) > 1:
+            problems.append(f"timing tasks used different threads {th} or repetitions {rp}")
+    for name, key in (("python", "PythonVersion"), ("numpy", "NumpyVersion"), ("scipy", "ScipyVersion"),
+                      ("numba", "NumbaVersion"), ("orcut", "OrcutVersion")):
+        vs = sorted({r["versions"][name] for r in recs})
+        keys[key] = vs[0]
+        if len(vs) > 1:
+            problems.append(f"tasks ran with different {name} versions: {vs}")
+    index = [f"NumTasks, CoreHours (allocated cores x wall time), MaxTaskHours, PeakMemGB, ClusterName, RunMonth, "
+             f"CPUModels, TimingCPU (the timing tasks: {', '.join(TIMING)}), Threads, Reps, and the versions: the "
+             f"provenance of the {len(recs)} tasks in results/_tasks"]
+    return keys, index, problems
+
+
+def build():
+    keys, rows, index, problems = {}, {}, [], []
+    order = {s.tag: t for t, s in enumerate(graphs.REGISTRY)}
+    prose = {s.tag: (s.prose or s.name) for s in graphs.REGISTRY}
+
+    # ---- Table 2: tightness and the full range (non-lazy measure)
+    tight = sorted(_all("tightness"), key=lambda r: order.get(r["tag"], 999))
+    rng = {r["tag"]: r for r in _all("range")}
+    problems += [f"tightness {r['name']}: violations {r['violations']}" for r in tight if any(r["violations"].values())]
+    problems += [f"range {r['name']}: {r['violations']} violations of the chain" for r in rng.values() if r["violations"]]
+    lines = []
+    for r in tight:
+        fr = rng.get(r["tag"])
+        tail = f"{f1(fr['range_sign'])} & {f3(fr['range_width'])}" if fr and fr["complete"] else "-- & --"
+        cells = " & ".join(f"{f1(r[b + '_sign'])} & {f3(r[b + '_width'])}" for b in ("bm", "tlw", "tq"))
+        lines.append(f"{prose[r['tag']]} & {fint(r['m'])} & {cells} & {tail} \\\\")
+    rows["TightnessRows"] = "\n".join(lines)
+    if tight:
+        keys.update(NumSynthetic=str(sum(r["group"] == "random" for r in tight)),
+                    NumReal=str(sum(r["group"] == "real" for r in tight)), NumGraphs=str(len(tight)))
+        for k, b in (("TQ", "tq"), ("BM", "bm"), ("TLW", "tlw")):
+            keys[f"{k}SignMin"] = f1(min(r[f"{b}_sign"] for r in tight))
+            keys[f"{k}SignMax"] = f1(max(r[f"{b}_sign"] for r in tight))
+        index.append("NumSynthetic, NumReal, NumGraphs, TQSign*, BMSign*, TLWSign*: results/tightness, the non-lazy "
+                     "measure on the graphs of Table 2; sign = share of edges whose sign the interval settles, "
+                     "decided exactly on the grid 1/(d_i d_j)")
+    comp = [rng[r["tag"]] for r in tight if r["tag"] in rng and rng[r["tag"]]["complete"]]
+    if comp:
+        keys.update(GapLoMean=f3(np.mean([c["gap_lo"] for c in comp])), GapHiMean=f3(np.mean([c["gap_hi"] for c in comp])),
+                    SignGapMax=f1(max(c["range_sign"] - c["tq_sign"] for c in comp)))
+        index.append(f"GapLoMean, GapHiMean: non-lazy measure; mean over the {len(comp)} graphs with a complete full "
+                     "range of the per-graph mean gap between TQ and the ends of the full range; SignGapMax: largest "
+                     "difference of settled signs, in percentage points (results/range)")
+
+    # ---- Table 3: the most curved edges (non-lazy measure, the graphs of Table 2)
+    rec = [r for r in tight if "recovery" in r]      # results from before this experiment lack it
+    if rec:
+        def mean(b, q, side, what):
+            return float(np.mean([r["recovery"][b][q][side][what] for r in rec]))
+        lines = [f"{label} {q}\\% & " + " & ".join(f"{f1(mean(b, q, side, 'certified'))} & {f1(mean(b, q, side, 'ranked'))}"
+                                                  for b in ("bm", "tlw", "tq")) + " \\\\"
+                 for side, label in (("bottom", "Most negative"), ("top", "Most positive")) for q in ("1", "5", "10")]
+        rows["RecoveryRows"] = "\n".join(lines)
+        qs = ("1", "5", "10")
+        keys.update(RecTopTQMin=f1(min(mean("tq", q, "top", "certified") for q in qs)),
+                    RecTopBaseMax=f1(max(mean(b, q, "top", "certified") for b in ("bm", "tlw") for q in qs)),
+                    RecBotTQMax=f1(max(mean("tq", q, "bottom", "certified") for q in qs)),
+                    RecRankWins=str(sum(mean("tq", q, side, "ranked") >= max(mean("bm", q, side, "ranked"),
+                                                                             mean("tlw", q, side, "ranked"))
+                                        for side in ("bottom", "top") for q in qs)))
+        index.append(f"RecoveryRows, RecTopTQMin, RecTopBaseMax, RecBotTQMax, RecRankWins: the q% most negatively and "
+                     f"most positively curved edges (non-lazy measure), mean over the {len(rec)} graphs of Table 2 "
+                     "of the share each bound decides given the threshold, and of the share recovered by ranking on "
+                     "the midpoint of the interval (results/tightness)")
+
+    # ---- Figure 5: every threshold (Algorithm 1, non-lazy measure)
+    sw = _all("sweep")
+    problems += [f"sweep {r['name']}: answer differs from full evaluation at theta={c['theta']}"
+                 for r in sw for c in r["checks"] if not c["exact_answer"]]
+    if sw:
+        for b, kb in (("tq", "TQ"), ("bm", "BM"), ("tlw", "TLW")):
+            keys[f"Sweep{kb}DecMin"] = f1(min(r[b]["decided_min"] for r in sw))
+            keys[f"Sweep{kb}SpeedMed"] = f1(float(np.median([r[b]["speedup_bulk_median"] for r in sw])))
+        keys["SweepTQSpeedMin"] = f1(min(r["tq"]["speedup_min"] for r in sw))
+        index.append(f"Sweep*DecMin (smallest share decided at any threshold k/1000 in [-2, 1] and any network), "
+                     f"Sweep*SpeedMed (median over networks of the median measured speedup over the thresholds k/20 "
+                     f"between the 1% and 99% quantiles of kappa), SweepTQSpeedMin (smallest measured speedup): "
+                     f"results/sweep, {len(sw)} networks")
+
+    # ---- the other measures (the sentence after Table 2)
+    meas = _all("measures")
+    if meas:
+        gl, gh, sg = [], [], []
+        for name in ("lazy", "half", "degree"):
+            problems += [f"measures {m['name']} {name}: {m[name]['violations']} violations" for m in meas
+                         if m[name]["violations"]]
+            ok = [m[name] for m in meas if m[name]["complete"]]
+            if ok:
+                gl.append(np.mean([o["gap_lo"] for o in ok])); gh.append(np.mean([o["gap_hi"] for o in ok]))
+                sg.append(max(o["range_sign"] - o["tq_sign"] for o in ok))
+        keys.update(MeasGapLo=f3(max(gl)), MeasGapHi=f3(max(gh)), MeasSignGap=f1(max(sg)))
+        index.append(f"MeasGapLo, MeasGapHi, MeasSignGap: largest over the lazy measure, idleness 1/2 (certified at "
+                     f"w_j and lifted by Corollary 5.4) and the degree-biased walk of the mean gaps and of the sign "
+                     f"difference, on {len(meas)} graphs (results/measures)")
+
+    # ---- the kappa* stage (the sentence after Theorem 5.2)
+    ks = [k for k in _all("kstar") if k.get("undecided", 0) >= 100]
+    if ks:
+        keys.update(KStarDecMin=f1(min(k["decided_by_kstar"] for k in ks)),
+                    KStarDecMax=f1(max(k["decided_by_kstar"] for k in ks)),
+                    KStarSlowMin=f1(min(k["slowdown"] for k in ks)), KStarSlowMax=f1(max(k["slowdown"] for k in ks)))
+        index.append(f"KStarDec*, KStarSlow*: {len(ks)} graphs with at least 100 edges left undecided by TQ; share of "
+                     "them decided by the lower end and the slot-free upper end of the full range, and the time of "
+                     "TQ -> full range -> orcut over that of TQ -> orcut (solve times; building the local graphs is "
+                     "not counted, which favours the middle stage) (results/kstar)")
+
+    # ---- Table 4: screen-then-solve
+    scr = sorted(_all("screening"), key=lambda r: r["m"])
+    problems += [f"screening {r['name']}: the answer differs from full evaluation" for r in scr if not r["exact_answer"]]
+    if scr:
+        rows["ScreeningRows"] = "\n".join(
+            f"{r['name']} & {fint(r['m'])} & {fint(r['dmax'])} & {fsec(r['t_full'])} & {fsec(r['t_tq'])} & "
+            f"{f1(r['decided'])} & {f1(r['speedup'])}$\\times$ \\\\" for r in scr)
+        sp = [r["speedup"] for r in scr]
+        keys.update(MaxEdges=fint(max(r["m"] for r in scr)), TQFracMin=f1(min(r["tq_frac"] for r in scr)),
+                    TQFracMax=f1(max(r["tq_frac"] for r in scr)), DecMin=f1(min(r["decided"] for r in scr)),
+                    DecMax=f1(max(r["decided"] for r in scr)), CTSSpeedMin=f1(min(sp)), CTSSpeedMax=f1(max(sp)),
+                    CTSSpeedMed=f1(float(np.median(sp))))
+        index.append(f"ScreeningRows, MaxEdges, TQFrac*, Dec*, CTSSpeed*: {len(scr)} networks (results/screening); "
+                     "full evaluation and the solve stage use orcut with integer fractions; times are medians")
+
+    ck, cidx, cprob = compute_keys()
+    keys.update(ck); index += cidx; problems += cprob
+    return keys, rows, index, problems
+
+
+def _plt():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    os.makedirs(FIG, exist_ok=True)
+    return plt
+
+
+def runtime_figures():
+    """Figure 4: total time of full evaluation, TQ, and BF against |E|, one panel per family."""
+    plt = _plt()
+    names = {"er": "Erd\u0151s\u2013R\u00e9nyi", "ba": "Barab\u00e1si\u2013Albert", "rgg": "random geometric",
+             "ws": "Watts\u2013Strogatz"}
+    made = []
+    for b in _all("benchmark"):
+        pts = b["points"]
+        fig, ax = plt.subplots(figsize=(3.4, 2.5))
+        for key, style, label in (("t_full", "o-", "full evaluation (orcut)"), ("t_tq", "s-", "TQ"), ("t_bf", "^-", "BF")):
+            ax.loglog([p["m"] for p in pts], [p[key] for p in pts], style, label=label)
+        ax.set_xlabel("$|E|$"); ax.set_ylabel("time (s)"); ax.set_title(names.get(b["family"], b["family"]), fontsize=9)
+        ax.grid(True, which="both", lw=0.3, alpha=0.5); ax.legend(fontsize=6.5, frameon=False)
+        fig.tight_layout()
+        made.append(os.path.join(FIG, f"runtime_scaling_{b['family']}.pdf"))
+        fig.savefig(made[-1]); plt.close(fig)
+    return made
+
+
+def sweep_figure():
+    """Figure 5: share decided (left) and measured speedup (right) against the threshold, median over the
+    networks with the range shaded."""
+    files = sorted(glob.glob(os.path.join(RESULTS, "sweep", "*.npz")))
+    if not files:
+        return []
+    plt = _plt()
+    data = [np.load(f) for f in files]
+    th, tm = data[0]["theta"], data[0]["theta_measured"]
+    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.5))
+    for b, lab in (("tq", "TQ"), ("bm", "BM"), ("tlw", "TLW")):
+        Y = np.vstack([d[f"decided_{b}"] for d in data])
+        line, = axes[0].plot(th, np.median(Y, axis=0), lw=1, label=lab)
+        axes[0].fill_between(th, Y.min(axis=0), Y.max(axis=0), color=line.get_color(), alpha=0.15, lw=0)
+        M = np.vstack([d[f"speedup_measured_{b}"] for d in data])
+        axes[1].plot(tm, np.median(M, axis=0), "o-", ms=2.2, lw=0.8, color=line.get_color())
+        axes[1].fill_between(tm, M.min(axis=0), M.max(axis=0), color=line.get_color(), alpha=0.15, lw=0)
+    axes[0].set_ylabel("decided (%)"); axes[1].set_ylabel("speedup"); axes[1].set_yscale("log")
+    for ax in axes:
+        ax.set_xlabel(r"threshold $\vartheta$"); ax.grid(True, lw=0.3, alpha=0.5)
+    axes[0].legend(fontsize=7, frameon=False)
+    fig.tight_layout()
+    path = os.path.join(FIG, "sweep.pdf")
+    fig.savefig(path); plt.close(fig)
+    return [path]
+
+
+def write():
+    keys, rows, index, problems = build()
+    if problems:
+        raise SystemExit("refusing to write the paper's numbers:\n  " + "\n  ".join(problems))
+    os.makedirs(GEN, exist_ok=True)
+    out = ["% generated by experiments/paper.py; do not edit"]
+    out += [f"\\expandafter\\def\\csname res@{k}\\endcsname{{{keys[k]}}}" for k in sorted(keys)]
+    out += [f"\\expandafter\\def\\csname resrows@{k}\\endcsname{{%\n{rows[k].rstrip()}\n}}" for k in sorted(rows)]
+    with open(os.path.join(GEN, "numbers.tex"), "w") as fh:
+        fh.write("\n".join(out) + "\n")
+    figs = runtime_figures() + sweep_figure()
+    with open(os.path.join(GEN, "INDEX.md"), "w") as fh:
+        fh.write("# Provenance of the numbers in generated/numbers.tex\n\n" + "".join(f"- {x}\n" for x in index))
+        fh.write("\n## Values\n\n| Key | Value |\n|---|---|\n" + "".join(f"| {k} | {keys[k]} |\n" for k in sorted(keys)))
+        fh.write(f"\nFigures: {', '.join(os.path.relpath(f, ROOT) for f in figs) or 'none'}\n")
+    return keys, rows, figs, problems
