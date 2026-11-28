@@ -1,11 +1,12 @@
-"""Triangle-quadrangle certificate (Theorem 5.3) for one-step measures, in float64.
+"""The TQ bound of Theorem 5.3 for one-step measures, in float64.
 
-Measures: mu_u(u) = alpha_u and mu_u(v) = (1 - alpha_u) * omega_v / sum_{w in N(u)} omega_w on N(u), with
-  idleness mode   0: lazy (alpha_u = 1/(d_u+1)),  1: uniform p,  2: uniform p_e = 1/(max(d_i,d_j)+1) per edge
-                  (the idleness w_j at which Corollary 5.4 certifies every p in [w_j, 1]);
-  weight mode     0: uniform (omega_v = 1),  1: degree-biased (omega_v = 1/d_v).
-Per edge: lower end 1 - cost(greedy plan), upper end 1 - 2 tau + eta' - D3 (Theorem 5.3 (i), (ii), (iv)).
-The building blocks are read exactly as in the paper: the lists of i, j, U_i, C, and the degrees of U_j.
+The measure of a vertex u is mu_u(u) = alpha_u and mu_u(v) = (1 - alpha_u) omega_v / sum_{w in N(u)} omega_w on N(u):
+  idle_mode  0: lazy, alpha_u = 1/(d_u + 1);  1: uniform idleness p;  2: the idleness w_j = 1/(max(d_i, d_j) + 1)
+             of each edge, at which Corollary 5.4 certifies every idleness in [w_j, 1];
+  wmode      0: uniform, omega_v = 1;  1: degree-biased, omega_v = 1/d_v.
+For every edge: the lower end 1 - (cost of the greedy plan of Theorem 5.3 (iv)), and the upper end
+1 - 2 tau + eta' - D_3 of Theorem 5.3 (ii), with eta' as in (iv). Only the local data is read (Definition 5.1):
+the lists of i, j, U_i, and C, and the degrees in them.
 """
 import numpy as np
 from numba import njit, prange
@@ -20,7 +21,7 @@ def _route(a, b):
 
 
 @njit(cache=True)
-def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode, capmode,
+def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode,
           stamp, tag, lidx, Ui, Uj, Cc, Hp, Hy, UUp, UUx, XCp, XCk, KYp, KYy, CCp, CCk, KXp, KXx, cur,
           dHi, dHj, dCU, dCj, nout, rS, rx, ry, resS, resx, resy, order, cnt, supNbY, badY,
           gptr, gadj, gdeg, comp, queue, capv, out):
@@ -419,9 +420,9 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode, capmode,
                 if rS[2 + CCk[f]] < 0.0:
                     o = nx + CCk[f]
                     gadj[cur[me]] = o; cur[me] += 1; gadj[cur[o]] = me; cur[o] += 1
-    # capped supply / demand of every node (all neighbours, as in the formal statement)
+    # capped supply / demand of every node (all neighbours, as in Theorem 5.3 (iv))
     for xx in range(nx):
-        nb = rmi if capmode == 0 else 0.0
+        nb = rmi
         for f in range(Hp[xx], Hp[xx + 1]):
             nb += ry[Hy[f]]
         for f in range(XCp[xx], XCp[xx + 1]):
@@ -436,11 +437,11 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode, capmode,
             for f in range(KYp[kk], KYp[kk + 1]):
                 supNbY[KYy[f]] += rS[2 + kk]
     for yy in range(ny):
-        capv[nx + t + yy] = _route(ry[yy], supNbY[yy] + (rpj if capmode == 0 else 0.0))
+        capv[nx + t + yy] = _route(ry[yy], supNbY[yy] + rpj)
     for kk in range(t):
         r = rS[2 + kk]
         if r > 0.0:
-            nb = (rmi + rmj) if capmode == 0 else 0.0
+            nb = rmi + rmj
             for f in range(KYp[kk], KYp[kk + 1]):
                 nb += ry[KYy[f]]
             for f in range(CCp[kk], CCp[kk + 1]):
@@ -448,7 +449,7 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode, capmode,
                     nb -= rS[2 + CCk[f]]
             capv[nx + kk] = _route(r, nb)
         elif r < 0.0:
-            nb = (rpi + rpj) if capmode == 0 else 0.0
+            nb = rpi + rpj
             for f in range(KXp[kk], KXp[kk + 1]):
                 nb += rx[KXx[f]]
             for f in range(CCp[kk], CCp[kk + 1]):
@@ -516,7 +517,9 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode, capmode,
 
 
 @njit(cache=True, parallel=True)
-def tq_general(indptr, indices, eu, ev, idle_mode, p, wmode, out, nchunks, capmode=0):
+def tq_general(indptr, indices, eu, ev, idle_mode, p, wmode, out, nchunks):
+    """TQ for the edges (eu[e], ev[e]), in parallel over ``nchunks`` chunks; out[e] = (lower end, upper end,
+    tau, cost of the plan)."""
     n = indptr.shape[0] - 1
     m = eu.shape[0]
     deg = np.empty(n, np.int64)
@@ -551,7 +554,7 @@ def tq_general(indptr, indices, eu, ev, idle_mode, p, wmode, out, nchunks, capmo
         comp = np.empty(3 * D, np.int64); queue = np.empty(3 * D, np.int64); capv = np.empty(3 * D, np.float64)
         o = np.empty(NOUT, np.float64)
         for e in range(lo, hi):
-            _edge(indptr, indices, deg, eu[e], ev[e], e + 1, idle_mode, p, wmode, capmode,
+            _edge(indptr, indices, deg, eu[e], ev[e], e + 1, idle_mode, p, wmode,
                   stamp, tag, lidx, Ui, Uj, Cc, Hp, Hy, UUp, UUx, XCp, XCk, KYp, KYy, CCp, CCk, KXp, KXx, cur,
                   dHi, dHj, dCU, dCj, nout, rS, rx, ry, resS, resx, resy, order, cnt, supNbY, badY,
                   gptr, gadj, gdeg, comp, queue, capv, o)

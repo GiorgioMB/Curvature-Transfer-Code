@@ -1,15 +1,15 @@
-"""Full range of Theorem 5.2: the minimum and the maximum of kappa_mu(i, j) over all graphs consistent with
-the building blocks of (i, j).
+"""The full range of Theorem 5.2: the minimum and the maximum of kappa_mu(i, j) over all graphs consistent with
+the local data of (i, j).
 
-  lower end   the curvature of the graph of listed edges (every unknown pair of U_i x U_j at distance 3),
-              computed exactly by orcut on the adversarial local graph;
-  upper end   the integer program over admissible sets F of pairs {u, y}, y in U_j, u in (U_j u Z) - {y},
+  lower end   1 - W1(mu_i, mu_j) for the distances of the graph of listed edges (every pair of U_i x U_j that
+              the local data does not join within distance 2 is at distance 3), by orcut on that local graph;
+  upper end   the integer program over the admissible sets F of pairs {u, y}, y in U_j, u in (U_j u Z) - {y},
               with every vertex v in at most dbar_v pairs (scipy.optimize.milp, HiGHS);
-  relaxation  the same without the free degrees, by orcut on the local graph with one extra vertex joined
-              to every open vertex of U_i and U_j (an upper bound on the upper end).
+  relaxation  the same without the free degrees: orcut on the local graph with one extra vertex joined to
+              every open vertex of U_i and U_j (an upper bound on the upper end; a second minimum cut).
 
-Measures: 'lazy', a number p (uniform idleness), 'wj' (uniform idleness w_j of each edge, Corollary 5.4),
-'degree' (lazy idleness, neighbours weighted by 1/d_v).
+Measures: 'lazy', a number p (uniform idleness), 'wj' (the idleness w_j of each edge, Corollary 5.4), and
+'degree' (lazy, with neighbors weighted by 1/d_v).
 """
 import numpy as np
 import scipy.sparse as sp
@@ -41,8 +41,10 @@ def masses(adj, deg, measure, i, j):
     return out
 
 
-# ------------------------------------------------------------------------------------------ building blocks
-def edge_blocks(adj, deg, u, v):
+# ----------------------------------------------------------------------------------------------- local data
+def local_data(adj, deg, u, v):
+    """The local data of (u, v) labelled with d_i <= d_j: C, U_i, U_j, the cross edges H, the pairs of
+    U_i x U_j at distance 2 through C or U_i, the outside neighbors Z of U_i, and the free degrees."""
     i, j = (u, v) if deg[u] <= deg[v] else (v, u)
     Ni, Nj = adj[i], adj[j]
     C = Ni & Nj; Ui = Ni - Nj - {j}; Uj = Nj - Ni - {i}
@@ -66,15 +68,10 @@ def edge_blocks(adj, deg, u, v):
     return dict(i=i, j=j, C=C, Ui=Ui, Uj=Uj, H=H, known2=known2, Z=Z, sy=sy, sz=sz, inside=inside)
 
 
-def _dist_known(adj, B, p, q):
-    """Distance of a supply-demand pair outside U_i x U_j (Lemma 4.1): 1 if listed as an edge, else 2."""
-    return 1 if q in adj[p] else 2
-
-
 # ------------------------------------------------------------------------------------------- upper end (MILP)
 def upper_end(adj, deg, measure, u, v, time_limit=60.0):
     """kappa-bar* of Theorem 5.2 for the edge (u, v); returns (value, solved)."""
-    B = edge_blocks(adj, deg, u, v)
+    B = local_data(adj, deg, u, v)
     i, j, Ui, Uj = B['i'], B['j'], B['Ui'], B['Uj']
     mi, mj = masses(adj, deg, measure, i, j)
     keys = set(mi) | set(mj)
@@ -95,8 +92,8 @@ def upper_end(adj, deg, measure, u, v, time_limit=60.0):
                 else:
                     c = 3
                     gated.append((len(arcs_p) + 0, a_, b_, p, q))   # its cost-2 twin is added below
-            else:
-                c = _dist_known(adj, B, p, q)
+            else:                                          # outside U_i x U_j (Lemma 4.1): 1 or 2
+                c = 1 if q in adj[p] else 2
             arcs_p.append(a_); arcs_q.append(b_); arcs_c.append(c)
     # candidate pairs {w, y} of F: w in Z or U_j adjacent to a vertex x with an unknown pair to y
     open_y = {y for y in Uj if B['sy'][y] > 0}
@@ -204,7 +201,7 @@ def local_batch(adj, deg, edges, friendly):
     returns (orcut graph, ids of the designated edges, original vertex of every union vertex)."""
     allE = []; des = []; orig = []; off = 0
     for (u, v) in edges:
-        B = edge_blocks(adj, deg, u, v)
+        B = local_data(adj, deg, u, v)
         E, extra = _local_edges(adj, deg, B, friendly)
         verts = sorted({w for ab in E for w in ab})
         lab = {w: off + t for t, w in enumerate(verts)}

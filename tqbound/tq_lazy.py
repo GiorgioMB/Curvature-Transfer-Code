@@ -1,16 +1,18 @@
-"""Triangle-quadrangle certificate (Theorem 5.3) for the lazy measure, in exact integers.
+"""The TQ bound of Theorem 5.3 for the lazy measure, in exact integers, and BF.
 
-Per edge (i, j) with a = d_i <= b = d_j, the masses are scaled by L = (a+1)(b+1): w_i -> b+1, w_j -> a+1,
-Delta = w_i - w_j -> b-a. Residual (Lemma 4.1): supply Delta on S = {i, j} u C and w_i on U_i, demand w_j on
-U_j, tau = |U_j| w_j. Only the building blocks are read: the lists of i, j, U_i, C and the degrees of U_j.
+On an edge (i, j) with a = d_i <= b = d_j, the masses are scaled by L = (a + 1)(b + 1), so that w_i = b + 1,
+w_j = a + 1, and Delta = w_i - w_j = b - a. By Lemma 4.1 the residual is Delta on S = {i, j} u C and w_i on
+U_i, against a demand w_j on U_j, with tau = |U_j| w_j. Only the local data is read (Definition 5.1): the lists
+of i, j, U_i, and C, and the degrees in them.
 
-  lower end  kappa >= 1 - W_up / L, W_up the cost of the greedy plan of Theorem 5.3 (iv): cross edges
-             (cost 1); common neighbours not adjacent to all of U_j, along their edges into U_j (cost 1);
-             detours of length two through C and U_i (cost 2); then j and the common neighbours adjacent to
-             all of U_j (cost 1), the rest of S (cost 2), the rest of U_i (cost 3).
-  upper end  kappa <= 1 - W_lo / L, W_lo = 2 tau - eta' + D3 with eta' = Delta (the term at i and j, since
-             F_ij = 0 for the lazy measure) plus, over the connected components (breadth-first search) of the
-             cross edges and the edges from C into U_j, the smaller of the capped supply and capped demand.
+  lower end  kappa >= 1 - W_up / L, with W_up the cost of the greedy plan of Theorem 5.3 (iv): cross edges
+             (cost 1); vertices of C not adjacent to all of U_j, along their edges into U_j (cost 1); paths of
+             length two through C and U_i (cost 2); then j and the vertices of C adjacent to all of U_j
+             (cost 1), the rest of S (cost 2), and the rest of U_i (cost 3).
+  upper end  kappa <= 1 - W_lo / L, with W_lo = 2 tau - eta' + D_3 and eta' = Delta (the term at i and j: no
+             flow passes along (i, j), O_i = 0, and O_j = tau) plus, over the connected components of the cross
+             edges and of the edges from C into U_j, the smaller of the capped supply and capped demand.
+
 Every decision compares integers.
 """
 import numpy as np
@@ -318,8 +320,8 @@ def tq_lazy_run(indptr, indices, eu, ev, nchunks, out):
 
 @njit(cache=True, parallel=True)
 def bf_run(indptr, indices, eu, ev, nchunks, out):
-    """Balanced Forman curvature (Topping et al., Definition 1): exactly the work BF needs (the merge
-    of the lists of i and j and one pass over the lists of U_i), for the runtime comparison."""
+    """Balanced Forman curvature (Section 3): exactly the work that BF needs (the merge of the lists of i
+    and j and one pass over the lists of U_i), for the runtime comparison of Figure 4."""
     n = indptr.shape[0] - 1
     m = eu.shape[0]
     for c in prange(nchunks):
@@ -378,17 +380,6 @@ def bf_run(indptr, indices, eu, ev, nchunks, out):
                 out[e] = val
 
 
-def csr_sorted(n, E):
-    """Symmetric CSR with sorted neighbour lists from an (m, 2) array of undirected edges."""
-    E = np.asarray(E, dtype=np.int64)
-    src = np.concatenate([E[:, 0], E[:, 1]]); dst = np.concatenate([E[:, 1], E[:, 0]])
-    o = np.lexsort((dst, src))
-    src, dst = src[o], dst[o]
-    indptr = np.zeros(n + 1, np.int64)
-    np.add.at(indptr, src + 1, 1)
-    return np.cumsum(indptr), np.ascontiguousarray(dst)
-
-
 def default_chunks(m, threads=None):
     import numba
     th = threads or numba.get_num_threads()
@@ -396,8 +387,8 @@ def default_chunks(m, threads=None):
 
 
 def tq_lazy(indptr, indices, E, nchunks=None):
-    """Exact integer certificate for every edge of E: an (m, 3) int64 array (L, W_up, W_lo) with
-    kappa >= 1 - W_up/L and kappa <= 1 - W_lo/L."""
+    """The bound for every edge of E (sorted CSR): an (m, 3) int64 array (L, W_up, W_lo) with
+    1 - W_up/L <= kappa <= 1 - W_lo/L."""
     E = np.asarray(E, dtype=np.int64)
     out = np.empty((len(E), NOUT), np.int64)
     tq_lazy_run(indptr, indices, np.ascontiguousarray(E[:, 0]), np.ascontiguousarray(E[:, 1]),
@@ -405,13 +396,8 @@ def tq_lazy(indptr, indices, E, nchunks=None):
     return out
 
 
-def bounds_from(out):
-    """Float view of the exact certificate (for widths and plots; decisions use the integers)."""
-    L = out[:, 0].astype(np.float64)
-    return 1.0 - out[:, 1] / L, 1.0 - out[:, 2] / L
-
-
 def bf(indptr, indices, E, nchunks=None):
+    """BF for every edge of E (sorted CSR)."""
     E = np.asarray(E, dtype=np.int64)
     out = np.empty(len(E), np.float64)
     bf_run(indptr, indices, np.ascontiguousarray(E[:, 0]), np.ascontiguousarray(E[:, 1]),

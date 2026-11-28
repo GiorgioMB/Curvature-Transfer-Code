@@ -1,6 +1,6 @@
-"""Fast checks of the triangle-quadrangle code against orcut (the full validations are the validate_*.py
-scripts in this directory): exact containment for the lazy measure, containment for every one-step measure,
-the chain of Theorem 5.2, and the exactness claims of Section 5."""
+"""Checks of tqbound against orcut: exact containment for the lazy measure and containment for every one-step
+measure (Theorem 5.3), both ends exact where Appendix B says so, the chain of Theorem 5.2, BF against its
+definition, the baselines on their grid, and screen-then-solve (Algorithm 1)."""
 import random
 
 import networkx as nx
@@ -11,7 +11,7 @@ from orcut.measures import Walk
 
 from tqbound.full_range import lower_and_relaxed, upper_end
 from tqbound.tq_general import tq_general
-from tqbound.tq_lazy import bf, bounds_from, tq_lazy
+from tqbound.tq_lazy import bf, tq_lazy
 from tqbound.baselines import bm_tlw, snap
 from tqbound.screen import screen_then_solve
 from fractions import Fraction
