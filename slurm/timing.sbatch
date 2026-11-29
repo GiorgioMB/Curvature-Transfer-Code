@@ -1,6 +1,6 @@
 #!/bin/bash
-# One task of tasks/timing.txt per array element, each on a whole node so that the reported times are clean
-# (submitted by slurm/submit.sh). Give every timing task the same processor: uncomment the constraint and
+# One task of tasks/timing.txt per array element, each on a whole node so that no other job runs beside a
+# timing (submitted by slurm/submit.sh). Give every timing task the same processor: uncomment the constraint and
 # pick a feature of your cluster (on Triton, `slurm features` lists them).
 #SBATCH --job-name=tq-timing
 #SBATCH --exclusive

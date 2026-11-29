@@ -1,8 +1,8 @@
-"""The TQ bound of Theorem 5.3 for one-step measures, in float64.
+"""TQ, the bound of Theorem 5.3, for one-step measures in float64.
 
 The measure of a vertex u is mu_u(u) = alpha_u and mu_u(v) = (1 - alpha_u) omega_v / sum_{w in N(u)} omega_w on N(u):
   idle_mode  0: lazy, alpha_u = 1/(d_u + 1);  1: uniform idleness p;  2: the idleness w_j = 1/(max(d_i, d_j) + 1)
-             of each edge, at which Corollary 5.4 certifies every idleness in [w_j, 1];
+             of each edge, from which Corollary 5.4 gives every idleness in [w_j, 1];
   wmode      0: uniform, omega_v = 1;  1: degree-biased, omega_v = 1/d_v.
 For every edge: the lower end 1 - (cost of the greedy plan of Theorem 5.3 (iv)), and the upper end
 1 - 2 tau + eta' - D_3 of Theorem 5.3 (ii), with eta' as in (iv). Only the local data is read (Definition 5.1):
@@ -167,7 +167,7 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode,
                 resx[xx] -= s_; resy[yy] -= s_; cost += s_
                 if resx[xx] <= 0.0:
                     break
-    # (1b) U_i -> adjacent demand on S (i, and common neighbours), cost 1
+    # (1b) U_i -> adjacent demand on S (i, and common neighbors), cost 1
     if rS[0] < 0.0:
         for xx in range(nx):
             s_ = _route(resx[xx], resS[0])
@@ -330,7 +330,7 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode,
             resx[xx] -= s_; resy[yy] -= s_; cost += 3.0 * s_
     lower = 1.0 - cost
     # ---------- upper end: eta' = capped flows of i, j + componentwise caps
-    # capped supply of x in U_i: neighbours with demand are i, common neighbours, U_j (cross edges)
+    # capped supply of x in U_i: neighbors with demand are i, common neighbors, U_j (cross edges)
     rmi = -rS[0] if rS[0] < 0.0 else 0.0
     rmj = -rS[1] if rS[1] < 0.0 else 0.0
     rpi = rS[0] if rS[0] > 0.0 else 0.0
@@ -348,7 +348,7 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode,
     for xx in range(nx):
         sumUi += rx[xx]
     # mass on edges at i or j: flow F on (i, j) plus the other edges at i and at j, each capped by the
-    # residual of its endpoint and by the opposite residual of the other neighbours (a concave function of F)
+    # residual of its endpoint and by the opposite residual of the other neighbors (a concave function of F)
     ari = rpi + rmi
     arj = rpj + rmj
     if rS[0] > 0.0:
@@ -420,7 +420,7 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode,
                 if rS[2 + CCk[f]] < 0.0:
                     o = nx + CCk[f]
                     gadj[cur[me]] = o; cur[me] += 1; gadj[cur[o]] = me; cur[o] += 1
-    # capped supply / demand of every node (all neighbours, as in Theorem 5.3 (iv))
+    # capped supply / demand of every node (all neighbors, as in Theorem 5.3 (iv))
     for xx in range(nx):
         nb = rmi
         for f in range(Hp[xx], Hp[xx + 1]):
@@ -483,7 +483,7 @@ def _edge(indptr, indices, deg, u, v, ep, idle_mode, p, wmode,
                 if comp[o] < 0:
                     comp[o] = z0; queue[tail] = o; tail += 1
         eta += sS if sS < sD else sD
-    # certified distance-3 mass
+    # D_3, the mass that must travel distance 3
     rX = 0.0
     for xx in range(nx):
         if dHi[xx] == 0 and nout[xx] == 0:

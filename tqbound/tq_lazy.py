@@ -1,4 +1,4 @@
-"""The TQ bound of Theorem 5.3 for the lazy measure, in exact integers, and BF.
+"""TQ, the bound of Theorem 5.3, for the lazy measure in integer arithmetic, and BF.
 
 On an edge (i, j) with a = d_i <= b = d_j, the masses are scaled by L = (a + 1)(b + 1), so that w_i = b + 1,
 w_j = a + 1, and Delta = w_i - w_j = b - a. By Lemma 4.1 the residual is Delta on S = {i, j} u C and w_i on
@@ -9,9 +9,10 @@ of i, j, U_i, and C, and the degrees in them.
              (cost 1); vertices of C not adjacent to all of U_j, along their edges into U_j (cost 1); paths of
              length two through C and U_i (cost 2); then j and the vertices of C adjacent to all of U_j
              (cost 1), the rest of S (cost 2), and the rest of U_i (cost 3).
-  upper end  kappa <= 1 - W_lo / L, with W_lo = 2 tau - eta' + D_3 and eta' = Delta (the term at i and j: no
-             flow passes along (i, j), O_i = 0, and O_j = tau) plus, over the connected components of the cross
-             edges and of the edges from C into U_j, the smaller of the capped supply and capped demand.
+  upper end  kappa <= 1 - W_lo / L, with W_lo = 2 tau - eta' + D_3. The term of eta' at i and j is Delta: no
+             flow passes along (i, j), and O_i = 0, O_j = tau (O_u as in Theorem 5.3 (iv)). The rest of eta'
+             is, over the connected components of the cross edges and of the edges from C into U_j, the
+             smaller of the capped supply and the capped demand.
 
 Every decision compares integers.
 """
@@ -123,7 +124,7 @@ def _lazy_edge(indptr, indices, deg, u, v, ep, stamp, tag, lidx, Ui, Uj, Cc, Hp,
                 resx[xx] -= s; resy[yy] -= s; cost += s
                 if resx[xx] == 0:
                     break
-    # common neighbours with fallback 2 (not adjacent to all of U_j), along their edges (cost 1), those with
+    # common neighbors with fallback 2 (not adjacent to all of U_j), along their edges (cost 1), those with
     # fewer edges into U_j first
     if D > 0:
         for z in range(ny + 2):
@@ -145,7 +146,7 @@ def _lazy_edge(indptr, indices, deg, u, v, ep, stamp, tag, lidx, Ui, Uj, Cc, Hp,
                     resk[kk] -= s; resy[yy] -= s; cost += s
                     if resk[kk] == 0:
                         break
-    # detours of length two through a common neighbour or a vertex of U_i (cost 2)
+    # detours of length two through a common neighbor or a vertex of U_i (cost 2)
     for kk in range(t):
         pa = KXp[kk]; pb = KXp[kk + 1]; qa = KYp[kk]; qb = KYp[kk + 1]
         while pa < pb and qa < qb:
@@ -217,7 +218,7 @@ def _lazy_edge(indptr, indices, deg, u, v, ep, stamp, tag, lidx, Ui, Uj, Cc, Hp,
             for f in range(KYp[kk], KYp[kk + 1]):
                 o = nx + t + KYy[f]
                 gadj[cur[me]] = o; cur[me] += 1; gadj[cur[o]] = me; cur[o] += 1
-    # capped supply of x and k, capped demand of y (all neighbours, j included)
+    # capped supply of x and k, capped demand of y (all neighbors, j included)
     for xx in range(nx):
         c = dHi[xx] * wj
         capv[xx] = wi if wi < c else c
@@ -245,7 +246,7 @@ def _lazy_edge(indptr, indices, deg, u, v, ep, stamp, tag, lidx, Ui, Uj, Cc, Hp,
                 if comp[o] < 0:
                     comp[o] = z0; queue[tail] = o; tail += 1
         eta += sS if sS < sD else sD
-    # certified distance-3 mass
+    # D_3, the mass that must travel distance 3
     nX3 = 0
     for xx in range(nx):
         if dHi[xx] == 0 and nout[xx] == 0:
@@ -320,8 +321,8 @@ def tq_lazy_run(indptr, indices, eu, ev, nchunks, out):
 
 @njit(cache=True, parallel=True)
 def bf_run(indptr, indices, eu, ev, nchunks, out):
-    """Balanced Forman curvature (Section 3): exactly the work that BF needs (the merge of the lists of i
-    and j and one pass over the lists of U_i), for the runtime comparison of Figure 4."""
+    """Balanced Forman curvature (Section 3), reading what BF needs and nothing more (the merge of the lists
+    of i and j and one pass over the lists of U_i), for the runtime comparison of Figure 4."""
     n = indptr.shape[0] - 1
     m = eu.shape[0]
     for c in prange(nchunks):

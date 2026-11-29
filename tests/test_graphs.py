@@ -119,14 +119,14 @@ def test_random_geometric_is_exact():
 
 
 def test_hyperbolic_threshold_is_exact():
-    """At T = 0 the tiles reproduce the full matrix: an edge exactly when cosh(alpha d) <= cosh(alpha R)."""
+    """At T = 0 the tiles reproduce the full matrix: an edge if and only if cosh(alpha d) <= cosh(alpha R)."""
     n, R, alpha = 700, 6.0, 0.8                                # several tiles of 128
     rng = np.random.default_rng(9)
-    theta = rng.random(n) * (2.0 * np.pi)
+    angle = rng.random(n) * (2.0 * np.pi)
     cR = np.cosh(alpha * R)
     ca = 1.0 + rng.random(n) * (cR - 1.0)
     sa = np.sinh(np.arccosh(ca))
-    c, s_ = np.cos(theta), np.sin(theta)
+    c, s_ = np.cos(angle), np.sin(angle)
     cosh_ad = np.outer(ca, ca) - np.outer(sa, sa) * (np.outer(c, c) + np.outer(s_, s_))
     u, v = np.nonzero(np.triu(cosh_ad <= cR, k=1))
     assert np.array_equal(G.hyperbolic(n, R, alpha, 0.0, 9)[1], np.stack((u, v), axis=1))

@@ -43,7 +43,7 @@ def masses(adj, deg, measure, i, j):
 
 # ----------------------------------------------------------------------------------------------- local data
 def local_data(adj, deg, u, v):
-    """The local data of (u, v) labelled with d_i <= d_j: C, U_i, U_j, the cross edges H, the pairs of
+    """The local data of (u, v) labeled with d_i <= d_j: C, U_i, U_j, the cross edges H, the pairs of
     U_i x U_j at distance 2 through C or U_i, the outside neighbors Z of U_i, and the free degrees."""
     i, j = (u, v) if deg[u] <= deg[v] else (v, u)
     Ni, Nj = adj[i], adj[j]
@@ -179,7 +179,7 @@ def _transport(sup, dem, ap, aq, ac, nP, nQ):
 
 
 # ------------------------------------------------------------------ lower end and relaxation (orcut, batched)
-def _local_edges(adj, deg, B, friendly):
+def _local_edges(adj, deg, B, relaxed):
     i, j, Ui, Uj, C, inside = B['i'], B['j'], B['Ui'], B['Uj'], B['C'], B['inside']
     E = set()
     for w in [i, j] + list(Ui) + list(C):
@@ -187,7 +187,7 @@ def _local_edges(adj, deg, B, friendly):
             if x in inside:
                 E.add((min(w, x), max(w, x)))
     extra = []
-    if friendly:
+    if relaxed:
         sy = B['sy']
         oy = [y for y in Uj if sy[y] > 0]
         ox = [x for x in Ui if any(z not in inside for z in adj[x]) or any(w in Uj and sy[w] > 0 for w in adj[x])]
@@ -196,13 +196,14 @@ def _local_edges(adj, deg, B, friendly):
     return E, extra
 
 
-def local_batch(adj, deg, edges, friendly):
-    """Disjoint union of the adversarial (or, with ``friendly``, slot-free friendly) local graphs of ``edges``:
+def local_batch(adj, deg, edges, relaxed):
+    """Disjoint union of the graphs of listed edges of ``edges`` (with ``relaxed``: without the free degrees, one
+    extra vertex joined to every open vertex of U_i and U_j);
     returns (orcut graph, ids of the designated edges, original vertex of every union vertex)."""
     allE = []; des = []; orig = []; off = 0
     for (u, v) in edges:
         B = local_data(adj, deg, u, v)
-        E, extra = _local_edges(adj, deg, B, friendly)
+        E, extra = _local_edges(adj, deg, B, relaxed)
         verts = sorted({w for ab in E for w in ab})
         lab = {w: off + t for t, w in enumerate(verts)}
         allE.extend((lab[a], lab[b]) for a, b in E)
@@ -235,7 +236,7 @@ def batch_measure(g, orig, deg, measure, key=None):
 
 def chunks_by_size(adj, deg, edges, cap=2_000_000):
     """Split ``edges`` into consecutive chunks whose local graphs have at most about ``cap`` list entries
-    (estimated by d_j plus the degrees of the neighbours of i), so that batches fit in memory."""
+    (estimated by d_j plus the degrees of the neighbors of i), so that batches fit in memory."""
     out, cur, size = [], [], 0
     for e, (u, v) in enumerate(edges):
         i, j = (u, v) if deg[u] <= deg[v] else (v, u)
@@ -248,11 +249,11 @@ def chunks_by_size(adj, deg, edges, cap=2_000_000):
     return out
 
 
-def lower_and_relaxed(adj, deg, edges, measure, n_jobs=None, exact=False):
-    """(kappa_lower*, kappa_relaxed) for every edge, by orcut on the adversarial local graphs and on the
-    friendly local graphs without free degrees, batched as disjoint unions (one batch per idleness value).
-    With ``exact`` (lazy or rational idleness), also the exact W1 fractions of both: (lo, hi, lo_frac, hi_frac),
-    each fraction an (m, 2) object array of (numerator, denominator)."""
+def lower_and_relaxed(adj, deg, edges, measure, n_jobs=None, fractions=False):
+    """(lower end, relaxation of the upper end) of the full range of every edge, by orcut on the graphs of
+    listed edges and on their relaxations without free degrees, batched as disjoint unions (one batch per
+    idleness value). With ``fractions`` (lazy or rational idleness), also W1 of both as integer fractions:
+    (lo, hi, lo_frac, hi_frac), each an (m, 2) object array of (numerator, denominator)."""
     groups = {}
     for e, (u, v) in enumerate(edges):
         key = 1.0 / (max(deg[u], deg[v]) + 1) if measure == 'wj' else None
@@ -266,13 +267,13 @@ def lower_and_relaxed(adj, deg, edges, measure, n_jobs=None, exact=False):
         for ch in chunks_by_size(adj, deg, sub):
             pieces.append((key, np.array([idx[c] for c in ch])))
     for key, idx in pieces:
-        for t_, (friendly, outv) in enumerate(((False, lo), (True, hi))):
-            g, ids, orig = local_batch(adj, deg, [edges[e] for e in idx], friendly)
+        for t_, (relaxed, outv) in enumerate(((False, lo), (True, hi))):
+            g, ids, orig = local_batch(adj, deg, [edges[e] for e in idx], relaxed)
             ms = batch_measure(g, orig, deg, measure, key)
-            if exact:
+            if fractions:
                 r = orcut.curvature(g, measure=ms, edges=ids, n_jobs=n_jobs, exact_fraction=True)
                 outv[idx] = r['curvature']
                 fr[t_][idx, 0] = r['w1_num'].astype(object); fr[t_][idx, 1] = r['w1_den'].astype(object)
             else:
                 outv[idx] = orcut.curvature(g, measure=ms, edges=ids, n_jobs=n_jobs)
-    return (lo, hi, fr[0], fr[1]) if exact else (lo, hi)
+    return (lo, hi, fr[0], fr[1]) if fractions else (lo, hi)

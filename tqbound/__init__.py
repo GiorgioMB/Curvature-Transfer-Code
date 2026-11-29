@@ -1,5 +1,5 @@
-"""The TQ bound on the Ollivier-Ricci curvature of every edge (Theorem 5.3), the full range of Theorem 5.2,
-screen-then-solve (Algorithm 1), BF, and the baselines BM and TLW. Exact curvatures come from orcut."""
+"""TQ, the bound of Theorem 5.3 on the Ollivier-Ricci curvature of every edge; the full range of Theorem 5.2;
+screen-then-solve (Algorithm 1); BF; and the baselines BM and TLW. Reference curvatures come from orcut."""
 from .baselines import bm_tlw, snap
 from .full_range import chunks_by_size, local_batch, lower_and_relaxed, upper_end
 from .screen import screen_then_solve

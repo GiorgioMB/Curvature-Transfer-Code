@@ -1,6 +1,6 @@
-"""Checks of tqbound against orcut: exact containment for the lazy measure and containment for every one-step
-measure (Theorem 5.3), both ends exact where Appendix B says so, the chain of Theorem 5.2, BF against its
-definition, the baselines on their grid, and screen-then-solve (Algorithm 1)."""
+"""Checks of tqbound against orcut: containment in integer arithmetic for the lazy measure and containment for
+every one-step measure (Theorem 5.3), both ends equal to the curvature where Appendix B says so, the chain of
+Theorem 5.2, BF against its definition, the baselines on their grid, and screen-then-solve (Algorithm 1)."""
 import random
 
 import networkx as nx
@@ -34,20 +34,20 @@ def _graphs(k, seed):
                           lambda: nx.random_geometric_graph(rnd.randint(15, 50), rnd.uniform(.2, .4), seed=s)])()
 
 
-def _exact_contained(out, r):
+def _violations(out, r):
     L, Wu, Wl = (out[:, c].astype(object) for c in range(3))
     num, den = r["w1_num"].astype(object), r["w1_den"].astype(object)
     return int(np.sum((num * L > Wu * den) | (Wl * den > num * L)))
 
 
-def test_lazy_exact_containment():
+def test_lazy_containment_in_integers():
     for G in _graphs(25, 1):
         G, g, ge, ip, ix = _graph(G)
-        assert _exact_contained(tq_lazy(ip, ix, ge), orcut.curvature(g, exact_fraction=True)) == 0
+        assert _violations(tq_lazy(ip, ix, ge), orcut.curvature(g, exact_fraction=True)) == 0
 
 
 @pytest.mark.parametrize("name,G", [("K8", nx.complete_graph(8)), ("Q5", nx.hypercube_graph(5))])
-def test_both_ends_exact(name, G):
+def test_both_ends_equal_kappa(name, G):
     G, g, ge, ip, ix = _graph(G)
     out = tq_lazy(ip, ix, ge); r = orcut.curvature(g, exact_fraction=True)
     L, Wu, Wl = (out[:, c].astype(object) for c in range(3))
@@ -55,21 +55,21 @@ def test_both_ends_exact(name, G):
     assert np.all(num * L == Wu * den) and np.all(Wl * den == num * L)
 
 
-def test_lower_end_exact_without_short_cycles():
+def test_lower_end_equals_kappa_without_short_cycles():
     for G in (nx.random_labeled_tree(40, seed=2), nx.cycle_graph(9)):
         G, g, ge, ip, ix = _graph(G)
         out = tq_lazy(ip, ix, ge); r = orcut.curvature(g, exact_fraction=True)
         assert np.all(r["w1_num"].astype(object) * out[:, 0].astype(object) == out[:, 1].astype(object) * r["w1_den"].astype(object))
 
 
-@pytest.mark.parametrize("mode,exact", [((0, 0.0, 0), "lazy"), ((1, 0.0, 0), 0.0), ((1, 0.5, 0), 0.5), ((0, 0.0, 1), "degree")])
-def test_general_kernel_contains(mode, exact):
+@pytest.mark.parametrize("mode,measure", [((0, 0.0, 0), "lazy"), ((1, 0.0, 0), 0.0), ((1, 0.5, 0), 0.5), ((0, 0.0, 1), "degree")])
+def test_general_kernel_contains(mode, measure):
     for G in _graphs(12, 2):
         G, g, ge, ip, ix = _graph(G)
-        if exact == "degree":
+        if measure == "degree":
             deg = np.diff(ip); k = orcut.curvature(g, measure=Walk(weights=1.0 / deg[np.asarray(g.indices)], idleness="lazy"))
         else:
-            k = orcut.curvature(g, measure=exact)
+            k = orcut.curvature(g, measure=measure)
         o = np.empty((len(ge), 4)); tq_general(ip, ix, ge[:, 0].copy(), ge[:, 1].copy(), *mode, o, 1)
         assert np.all(o[:, 0] <= k + 1e-9) and np.all(k <= o[:, 1] + 1e-9)
 
@@ -117,7 +117,7 @@ def test_baselines_contain_and_lie_on_the_grid():
             assert not np.any(lo * den > (den - num) * D) and not np.any(up * den < (den - num) * D)
 
 
-def test_screen_then_solve_is_exact():
+def test_screen_then_solve_matches_full_evaluation():
     for G in _graphs(6, 5):
         G, g, ge, ip, ix = _graph(G)
         r = orcut.curvature(g, exact_fraction=True)

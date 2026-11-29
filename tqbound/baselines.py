@@ -6,18 +6,18 @@ baselines of Tables 2 and 3 and Figure 5. With a = min(d_i, d_j), b = max(d_i, d
        maximum matching of the cross-edge graph between U_i and U_j,
            kappa >= t/b - (K - t/b - M/b)_+ - (K - t/a - M/b)_+,
        and the upper bound t/b of Jost and Liu.
-  TLW  Tian, Lubberts and Weber: Theorem 9.2 (unit weights, zero idleness), on both labellings of the edge,
+  TLW  Tian, Lubberts and Weber: Theorem 9.2 (unit weights, zero idleness), on both labelings of the edge,
            kappa >= 1 - |U_i|/d_i - |U_j|/d_j - t |1/d_i - 1/d_j| - | |U_i|/d_i - 1/d_j - t (1/d_j - 1/d_i)_+ |,
        and their dual bound kappa <= 1 - max(sum_P r_+ dist(., N), sum_N r_- dist(., P)), which for the
        non-lazy measure is 1 - tau = t/b (every supply vertex is adjacent to i or j, which carry demand, and
        every demand vertex to j or i, which carry supply).
 
-Every value is a rational with denominator a b (``den``), so decisions are exact after ``snap``.
+Every value is a rational with denominator a b (``den``), so decisions compare integers after ``snap``.
 """
 import numpy as np
 from numba import njit, prange
 
-NSTAT = 6   # a, b, t, |U_i|, |U_j|, M (with the labelling d_i <= d_j)
+NSTAT = 6   # a, b, t, |U_i|, |U_j|, M (with the labeling d_i <= d_j)
 
 
 @njit(cache=True)
@@ -144,7 +144,7 @@ def bm_tlw(indptr, indices, E, nchunks=None):
 
 
 def snap(x, den, tol=1e-6):
-    """Integer numerators of values x known to be multiples of 1/den (exact decisions); raises if not."""
+    """Integer numerators of values x known to be multiples of 1/den (so that decisions compare integers); raises if not."""
     y = np.asarray(x, np.float64) * np.asarray(den, np.float64)
     r = np.rint(y)
     bad = np.abs(y - r) > tol

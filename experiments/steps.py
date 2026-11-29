@@ -1,17 +1,17 @@
 """The experiments of Section 6, one function per task (main.py plans and runs them).
 
-  tightness  (graph)                  non-lazy measure: exact curvature, TQ, BM and TLW         Tables 2, 3
+  tightness  (graph)                  non-lazy measure: reference curvature, TQ, BM and TLW     Tables 2, 3
   range      (graph, chunk)           non-lazy measure: the full range of Theorem 5.2            Table 2
   measures   (graph, measure, chunk)  lazy, idleness 1/2 (Corollary 5.4), degree-biased walk: TQ and full range
   kstar      (graph)                  lazy measure: the full range as a stage of Algorithm 1     after Theorem 5.2
-  screening  (network)                lazy measure: Algorithm 1 at theta = 0, against full evaluation   Table 4
+  screening  (network)                lazy measure: Algorithm 1 at ϑ = 0, against full evaluation       Table 4
   sweep      (network)                non-lazy measure: Algorithm 1 at every threshold in [-2, 1]       Figure 5
   benchmark  (family, size)           lazy measure: times of full evaluation, TQ, and BF                Figure 4
 
 Chunk c of K holds the edges c, c + K, c + 2K, ... (round robin, so the edges at hubs spread over the
 chunks). A task writes results/<step>/<tag>.json, or results/<step>/<tag>/<key>.json and .npz for a chunk,
-and is skipped if its output exists unless force; merge_* assemble the chunks. Exact curvatures come from
-orcut with integer fractions, and every decision compares integers on the grid of a bound's denominators.
+and is skipped if its output exists unless force; merge_* assemble the chunks. Reference curvatures come
+from orcut in integer arithmetic, and every decision compares integers on the grid of a bound's denominators.
 """
 import glob
 import json
@@ -96,12 +96,12 @@ def tq(ip, ix, E, mode, threads):
 
 def grid(measure, a, b):
     """Common denominator of the masses on an edge with degrees a <= b (None: no small one), so that
-    decisions are exact after snap."""
+    decisions compare integers after snap."""
     return {"nonlazy": a * b, "lazy": (a + 1) * (b + 1), "half": a * (b + 1)}.get(measure)   # half: at w_j
 
 
-def exact_outside(lo_n, up_n, D, num, den):
-    """Number of edges whose exact curvature 1 - num/den lies outside [lo_n/D, up_n/D]."""
+def violations(lo_n, up_n, D, num, den):
+    """Number of edges whose reference curvature 1 - num/den lies outside [lo_n/D, up_n/D] (in integers)."""
     lo_n, up_n, D = (np.asarray(x).astype(object) for x in (lo_n, up_n, D))
     return int(np.sum((lo_n * den > (den - num) * D) | (up_n * den < (den - num) * D)))
 
@@ -111,7 +111,7 @@ def recovery(lo_n, up_n, D, num, den, qs=(1, 5, 10)):
     """Table 3. For the q% most negatively (bottom) and most positively (top) curved edges: the share that the
     interval [lo_n/D, up_n/D] decides given the threshold (bottom: upper end at most the q-quantile of kappa;
     top: lower end at least the (100-q)-quantile), and the share recovered by ranking the edges on the
-    midpoint of the interval. Decisions are exact: kappa = (den - num)/den and the ends are integers over D."""
+    midpoint of the interval. Decisions compare integers: kappa = (den - num)/den and the ends are integers over D."""
     m = len(D)
     kn = (den - num).astype(object); kd = den.astype(object)
     lo, up, Do = lo_n.astype(object), up_n.astype(object), D.astype(object)
@@ -125,13 +125,13 @@ def recovery(lo_n, up_n, D, num, den, qs=(1, 5, 10)):
             e = order[mq - 1] if side == "bottom" else order[m - mq]
             tn, td = kn[e], kd[e]                                   # the threshold tn / td
             if side == "bottom":
-                member, cert = kn * td <= tn * kd, up * td <= tn * Do
+                member, dec = kn * td <= tn * kd, up * td <= tn * Do
                 ranked = np.argsort(mid, kind="stable")[:mq]
             else:
-                member, cert = kn * td >= tn * kd, lo * td >= tn * Do
+                member, dec = kn * td >= tn * kd, lo * td >= tn * Do
                 ranked = np.argsort(-mid, kind="stable")[:mq]
-            member = np.asarray(member, bool); cert = np.asarray(cert, bool)
-            res[side] = {"size": int(member.sum()), "certified": 100 * float(cert.sum() / member.sum()),
+            member = np.asarray(member, bool); dec = np.asarray(dec, bool)
+            res[side] = {"size": int(member.sum()), "decided": 100 * float(dec.sum() / member.sum()),
                          "ranked": 100 * float(member[ranked].sum() / mq)}
         out[str(q)] = res
     return out
@@ -139,7 +139,7 @@ def recovery(lo_n, up_n, D, num, den, qs=(1, 5, 10)):
 
 def tightness(spec, threads, force=False):
     """Non-lazy measure: the share of edges whose sign each bound settles, the mean width, the violations
-    (checked exactly against orcut), and the recovery of the most curved edges."""
+    (checked in integers against orcut), and the most curved edges of Table 3."""
     if done("tightness", spec.tag) and not force:
         return load_json("tightness", spec.tag)
     n, E = graphs.load(spec)
@@ -157,7 +157,7 @@ def tightness(spec, threads, force=False):
     for b, (lo, up) in ends.items():
         res[f"{b}_sign"] = 100 * float(np.mean((lo >= 0) | (up < 0)))
         res[f"{b}_width"] = float(np.mean((up - lo) / D))
-    res["violations"] = {b: exact_outside(lo, up, D, num, den) for b, (lo, up) in ends.items()}
+    res["violations"] = {b: violations(lo, up, D, num, den) for b, (lo, up) in ends.items()}
     res["recovery"] = {b: recovery(lo, up, D, num, den) for b, (lo, up) in ends.items()}
     save("tightness", spec.tag, res, {"edges": ge, "k": k, "num": num, "den": den, "D": D, "tq_lo": ends["tq"][0],
                                       "tq_up": ends["tq"][1], "bm_lo": ends["bm"][0], "tlw_lo": ends["tlw"][0],
@@ -195,16 +195,16 @@ def _upper_ends(adj, deg, edges, idx, measure, threads, limit, budget=None):
     return vals, ok
 
 
-def _full_range(adj, deg, edges, measure, up_tq, threads, limit, exact, budget=None):
-    """Lower end, slot-free relaxation, and upper end of every edge; the integer program runs only where the
-    upper end can differ from the lower end, that is, where both the relaxation and TQ exceed it."""
-    r = lower_and_relaxed(adj, deg, edges, measure, n_jobs=threads, exact=exact)
+def _full_range(adj, deg, edges, measure, up_tq, threads, limit, fractions, budget=None):
+    """Lower end, relaxation without free degrees, and upper end of every edge; the integer program runs only
+    where the upper end can differ from the lower end, that is, where both the relaxation and TQ exceed it."""
+    r = lower_and_relaxed(adj, deg, edges, measure, n_jobs=threads, fractions=fractions)
     lo_s, hi_f = r[0], r[1]
     need = np.flatnonzero((hi_f - lo_s > 1e-12) & (up_tq - lo_s > 1e-12))
     hi_s = lo_s.copy()
     hi_s[need], ok = _upper_ends(adj, deg, edges, need, measure, threads, limit, budget)
     solved = np.ones(len(edges), bool); solved[need] = ok
-    return lo_s, hi_s, hi_f, solved, (r[2] if exact else None), len(need)
+    return lo_s, hi_s, hi_f, solved, (r[2] if fractions else None), len(need)
 
 
 def _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved, tol=1e-9):
@@ -233,7 +233,7 @@ def range_chunk(spec, c, K, threads, time_limit=60.0, budget=None, force=False):
     hi_n = np.zeros(len(idx), np.int64)
     hi_n[solved] = snap(hi_s[solved], D[solved])
     settled_tq = (lo_n >= 0) | (up_n < 0)
-    settled_r = (lo_frac[:, 0] <= lo_frac[:, 1]) | (hi_n < 0)          # exact: lower end >= 0, upper end < 0
+    settled_r = (lo_frac[:, 0] <= lo_frac[:, 1]) | (hi_n < 0)          # in integers: lower end >= 0, upper end < 0
     save("range", spec.tag, {"name": spec.name, "tag": spec.tag, "c": c, "K": K, "m_part": int(len(idx)),
                              "milp_edges": int(nmilp),
                              "violations": _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved)},
@@ -263,7 +263,7 @@ def merge_range(spec):
            "range_sign": 100 * _mean(cat["settled_r"], sv) if sv.any() else float("nan"),
            "range_width": _mean(cat["hi_s"] - cat["lo_s"], sv), "gap_lo": _mean(cat["lo_s"] - cat["lo"], sv),
            "gap_hi": _mean(cat["up"] - cat["hi_s"], sv),
-           "slots_bind": int(np.sum(np.abs(cat["hi_f"] - cat["hi_s"])[sv] > 1e-9)),
+           "free_degrees_bind": int(np.sum(np.abs(cat["hi_f"] - cat["hi_s"])[sv] > 1e-9)),
            "violations": int(sum(meta["violations"] for meta, _ in ps))}
     save("range", spec.tag, res)
     return res
@@ -271,7 +271,7 @@ def merge_range(spec):
 
 # ------------------------------------------------------------------------------------- other measures
 MEASURES = (("lazy", "lazy", (0, 0.0, 0)), ("half", "wj", (2, 0.0, 0)), ("degree", "degree", (0, 0.0, 1)))
-# name, measure of full_range, mode of tq_general; "half" is certified at the idleness w_j of each edge
+# name, measure of full_range, mode of tq_general; "half" is computed at the idleness w_j of each edge
 
 
 def measures_chunk(spec, name, c, K, threads, time_limit=60.0, budget=None, force=False):
@@ -296,19 +296,19 @@ def measures_chunk(spec, name, c, K, threads, time_limit=60.0, budget=None, forc
     lo_s, hi_s, hi_f, solved, _, _ = _full_range(adj, deg, edges, fr_measure, up, threads, time_limit, False, budget)
     a_ = np.minimum(deg[sub[:, 0]], deg[sub[:, 1]]); b_ = np.maximum(deg[sub[:, 0]], deg[sub[:, 1]])
     D = grid(name, a_, b_)
-    if D is not None:                   # exact decisions on the grid of the measure (before the lift)
-        s_tq = (snap(lo, D) >= 0) | (snap(up, D) < 0)
-        s_r = (snap(np.where(solved, lo_s, 0.0), D) >= 0) | (snap(np.where(solved, hi_s, 0.0), D) < 0)
+    if D is not None:                   # decisions in integers on the grid of the measure
+        settled_tq = (snap(lo, D) >= 0) | (snap(up, D) < 0)
+        settled_r = (snap(np.where(solved, lo_s, 0.0), D) >= 0) | (snap(np.where(solved, hi_s, 0.0), D) < 0)
     else:                               # no small common denominator: the same conservative rule for both
-        s_tq = (lo > 1e-9) | (up < -1e-9)
-        s_r = (lo_s > 1e-9) | (hi_s < -1e-9)
+        settled_tq = (lo > 1e-9) | (up < -1e-9)
+        settled_r = (lo_s > 1e-9) | (hi_s < -1e-9)
     if name == "half":                  # Corollary 5.4: kappa_{1/2} = (1/2)/(1 - w_j) kappa_{w_j}
         cf = 0.5 / (1.0 - 1.0 / (b_ + 1.0))
         lo, up, lo_s, hi_s, hi_f = cf * lo, cf * up, cf * lo_s, cf * hi_s, cf * hi_f
     save("measures", spec.tag, {"name": spec.name, "tag": spec.tag, "measure": name, "c": c, "K": K,
                                 "m_part": int(len(idx)),
                                 "violations": _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved)},
-         {"lo": lo, "up": up, "lo_s": lo_s, "hi_s": hi_s, "solved": solved, "s_tq": s_tq, "s_r": s_r}, key=key)
+         {"lo": lo, "up": up, "lo_s": lo_s, "hi_s": hi_s, "solved": solved, "settled_tq": settled_tq, "settled_r": settled_r}, key=key)
     return True
 
 
@@ -320,25 +320,25 @@ def merge_measures(spec):
         if not ps:
             continue
         have = {meta["c"] for meta, _ in ps}
-        cat = {key: np.concatenate([a[key] for _, a in ps]) for key in ("lo", "up", "lo_s", "hi_s", "solved", "s_tq", "s_r")}
+        cat = {key: np.concatenate([a[key] for _, a in ps]) for key in ("lo", "up", "lo_s", "hi_s", "solved", "settled_tq", "settled_r")}
         sv = cat["solved"].astype(bool)
         res["m"] = int(sum(meta["m_part"] for meta, _ in ps))
         res[name] = {"complete": bool(len(have) == ps[0][0]["K"] and sv.all()),
                      "violations": int(sum(meta["violations"] for meta, _ in ps)),
                      "gap_lo": _mean(cat["lo_s"] - cat["lo"], sv), "gap_hi": _mean(cat["up"] - cat["hi_s"], sv),
-                     "tq_sign": 100 * float(cat["s_tq"].mean()),
-                     "range_sign": 100 * _mean(cat["s_r"], sv) if sv.any() else float("nan")}
+                     "tq_sign": 100 * float(cat["settled_tq"].mean()),
+                     "range_sign": 100 * _mean(cat["settled_r"], sv) if sv.any() else float("nan")}
     if len(res) == 2:
         return None
     save("measures", spec.tag, res)
     return res
 
 
-# ------------------------------------------------------------------------ the kappa* stage (Section 5)
+# ---------------------------------------------- the full range as a stage of Algorithm 1 (after Theorem 5.2)
 def kstar(tag, name, n, E, threads, reps, force=False):
-    """Lazy measure: on the edges that TQ leaves undecided at theta = 0, the share that the lower end and the
-    slot-free relaxation of the full range decide, and the time of TQ -> full range -> orcut over that of
-    TQ -> orcut (solve times; building the local graphs is not timed)."""
+    """Lazy measure: on the edges that TQ leaves undecided at ϑ = 0, the share that the lower end of the full
+    range and its relaxation without free degrees decide, and the time of TQ -> full range -> orcut over that
+    of TQ -> orcut (solve times; building the local graphs is not timed)."""
     if done("kstar", tag) and not force:
         return load_json("kstar", tag)
     g, ge, ip, ix = build(n, E)
@@ -357,8 +357,8 @@ def kstar(tag, name, n, E, threads, reps, force=False):
     dec = np.zeros(len(und), bool)
     for ch in chunks_by_size(adj, deg, edges):                      # batches that fit in memory
         sub = [edges[c] for c in ch]
-        ga, ida, _ = local_batch(adj, deg, sub, friendly=False)
-        gf, idf, _ = local_batch(adj, deg, sub, friendly=True)
+        ga, ida, _ = local_batch(adj, deg, sub, relaxed=False)
+        gf, idf, _ = local_batch(adj, deg, sub, relaxed=True)
         ta, ra = median_time(lambda: orcut.curvature(ga, edges=ida, exact_fraction=True, n_jobs=threads), reps)
         tf, rf = median_time(lambda: orcut.curvature(gf, edges=idf, exact_fraction=True, n_jobs=threads), reps)
         t_lo += ta; t_hi += tf
@@ -388,7 +388,7 @@ def screening(tag, name, n, E, threads, reps, force=False):
     res = {"name": name, "tag": tag, "n": int(n), "m": int(len(ge)), "dmax": int(np.diff(ip).max()),
            "t_full": t_full, "t_tq": t_tq, "t_solve": t_solve, "decided": 100 * float(runs[-1]["decided"].mean()),
            "tq_frac": 100 * t_tq / t_full, "speedup": t_full / (t_tq + t_solve),
-           "exact_answer": bool(np.array_equal(runs[-1]["below"], truth)), "negative_edges": int(truth.sum())}
+           "same_answer": bool(np.array_equal(runs[-1]["below"], truth)), "negative_edges": int(truth.sum())}
     save("screening", tag, res)
     return res
 
@@ -398,15 +398,16 @@ SCALE, K0, K1, EVERY = 1000, -2000, 1000, 50    # thresholds k/1000 for k in [-2
 
 
 def _first_k_above(num, D):
-    """Smallest integer k with num/D < k/SCALE, exactly."""
+    """Smallest integer k with num/D < k/SCALE, in integer arithmetic."""
     return np.floor_divide(SCALE * num.astype(np.int64), D.astype(np.int64)) + 1
 
 
 def sweep(tag, name, n, E, threads, reps, force=False):
-    """Non-lazy measure: Algorithm 1 with TQ, BM and TLW at every threshold k/1000 in [-2, 1]. The share of
-    edges each bound decides is exact at all 3001 thresholds; the end-to-end speedup is measured at the 61
-    thresholds k/20, solving the undecided edges and checking the answer against full evaluation. (A per-edge
-    cost model does not predict the solve stage: the solver shares work between the edges of one call.)"""
+    """Non-lazy measure: Algorithm 1 with TQ, BM and TLW at every threshold ϑ = k/1000 in [-2, 1]. The share
+    of edges each bound decides is computed in integers at all 3001 thresholds; the end-to-end speedup is
+    measured at the 61 thresholds k/20, solving the undecided edges and checking the answer against full
+    evaluation. (A per-edge cost model does not predict the time of the transport solver, which shares work
+    between the edges of one call.)"""
     if done("sweep", tag) and not force:
         return load_json("sweep", tag)
     g, ge, ip, ix = build(n, E)
@@ -437,7 +438,7 @@ def sweep(tag, name, n, E, threads, reps, force=False):
         meas = []
         for kc in k_meas:
             U = np.flatnonzero((k_lo <= kc) & (kc < k_up))
-            below = k_up <= kc                                  # upper end < theta: in the answer
+            below = k_up <= kc                                  # upper end < ϑ: in the answer
             t_solve = 0.0
             if len(U):
                 t0 = time.perf_counter()
@@ -446,7 +447,7 @@ def sweep(tag, name, n, E, threads, reps, force=False):
                 below[U] = _first_k_above((rs["w1_den"] - rs["w1_num"]).astype(np.int64),
                                           rs["w1_den"].astype(np.int64)) <= kc
             res["checks"].append({"bound": b, "theta": kc / SCALE, "undecided": int(len(U)),
-                                  "solve_measured": t_solve, "exact_answer": bool(np.array_equal(below, k_true <= kc))})
+                                  "solve_measured": t_solve, "same_answer": bool(np.array_equal(below, k_true <= kc))})
             meas.append(t_full / (t_bound[b] + t_solve))
         meas = np.array(meas)
         arrays[f"decided_{b}"], arrays[f"speedup_measured_{b}"] = decided, meas

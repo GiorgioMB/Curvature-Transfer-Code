@@ -122,7 +122,7 @@ def build():
             keys[f"{k}SignMax"] = f1(max(r[f"{b}_sign"] for r in tight))
         index.append("NumSynthetic, NumReal, NumGraphs, TQSign*, BMSign*, TLWSign*: results/tightness, the non-lazy "
                      "measure on the graphs of Table 2; sign = share of edges whose sign the interval settles, "
-                     "decided exactly on the grid 1/(d_i d_j)")
+                     "decided in integers on the grid 1/(d_i d_j)")
     comp = [rng[r["tag"]] for r in tight if r["tag"] in rng and rng[r["tag"]]["complete"]]
     if comp:
         keys.update(GapLoMean=f3(np.mean([c["gap_lo"] for c in comp])), GapHiMean=f3(np.mean([c["gap_hi"] for c in comp])),
@@ -136,14 +136,14 @@ def build():
     if rec:
         def mean(b, q, side, what):
             return float(np.mean([r["recovery"][b][q][side][what] for r in rec]))
-        lines = [f"{label} {q}\\% & " + " & ".join(f"{f1(mean(b, q, side, 'certified'))} & {f1(mean(b, q, side, 'ranked'))}"
+        lines = [f"{label} {q}\\% & " + " & ".join(f"{f1(mean(b, q, side, 'decided'))} & {f1(mean(b, q, side, 'ranked'))}"
                                                   for b in ("bm", "tlw", "tq")) + " \\\\"
                  for side, label in (("bottom", "Most negative"), ("top", "Most positive")) for q in ("1", "5", "10")]
         rows["RecoveryRows"] = "\n".join(lines)
         qs = ("1", "5", "10")
-        keys.update(RecTopTQMin=f1(min(mean("tq", q, "top", "certified") for q in qs)),
-                    RecTopBaseMax=f1(max(mean(b, q, "top", "certified") for b in ("bm", "tlw") for q in qs)),
-                    RecBotTQMax=f1(max(mean("tq", q, "bottom", "certified") for q in qs)),
+        keys.update(RecTopTQMin=f1(min(mean("tq", q, "top", "decided") for q in qs)),
+                    RecTopBaseMax=f1(max(mean(b, q, "top", "decided") for b in ("bm", "tlw") for q in qs)),
+                    RecBotTQMax=f1(max(mean("tq", q, "bottom", "decided") for q in qs)),
                     RecRankWins=str(sum(mean("tq", q, side, "ranked") >= max(mean("bm", q, side, "ranked"),
                                                                              mean("tlw", q, side, "ranked"))
                                         for side in ("bottom", "top") for q in qs)))
@@ -154,8 +154,8 @@ def build():
 
     # ---- Figure 5: every threshold (Algorithm 1, non-lazy measure)
     sw = _all("sweep")
-    problems += [f"sweep {r['name']}: answer differs from full evaluation at theta={c['theta']}"
-                 for r in sw for c in r["checks"] if not c["exact_answer"]]
+    problems += [f"sweep {r['name']}: answer differs from full evaluation at threshold {c['theta']}"
+                 for r in sw for c in r["checks"] if not c["same_answer"]]
     if sw:
         for b, kb in (("tq", "TQ"), ("bm", "BM"), ("tlw", "TLW")):
             keys[f"Sweep{kb}DecMin"] = f1(min(r[b]["decided_min"] for r in sw))
@@ -178,24 +178,24 @@ def build():
                 gl.append(np.mean([o["gap_lo"] for o in ok])); gh.append(np.mean([o["gap_hi"] for o in ok]))
                 sg.append(max(o["range_sign"] - o["tq_sign"] for o in ok))
         keys.update(MeasGapLo=f3(max(gl)), MeasGapHi=f3(max(gh)), MeasSignGap=f1(max(sg)))
-        index.append(f"MeasGapLo, MeasGapHi, MeasSignGap: largest over the lazy measure, idleness 1/2 (certified at "
-                     f"w_j and lifted by Corollary 5.4) and the degree-biased walk of the mean gaps and of the sign "
+        index.append(f"MeasGapLo, MeasGapHi, MeasSignGap: largest over the lazy measure, idleness 1/2 (computed at "
+                     f"w_j and rescaled by Corollary 5.4) and the degree-biased walk of the mean gaps and of the sign "
                      f"difference, on {len(meas)} graphs (results/measures)")
 
-    # ---- the kappa* stage (the sentence after Theorem 5.2)
+    # ---- the full range as a stage of Algorithm 1 (the paragraph after Theorem 5.2)
     ks = [k for k in _all("kstar") if k.get("undecided", 0) >= 100]
     if ks:
         keys.update(KStarDecMin=f1(min(k["decided_by_kstar"] for k in ks)),
                     KStarDecMax=f1(max(k["decided_by_kstar"] for k in ks)),
                     KStarSlowMin=f1(min(k["slowdown"] for k in ks)), KStarSlowMax=f1(max(k["slowdown"] for k in ks)))
         index.append(f"KStarDec*, KStarSlow*: {len(ks)} graphs with at least 100 edges left undecided by TQ; share of "
-                     "them decided by the lower end and the slot-free upper end of the full range, and the time of "
+                     "them decided by the lower end of the full range and its relaxation without free degrees, and the time of "
                      "TQ -> full range -> orcut over that of TQ -> orcut (solve times; building the local graphs is "
-                     "not counted, which favours the middle stage) (results/kstar)")
+                     "not counted, which favors this stage) (results/kstar)")
 
     # ---- Table 4: screen-then-solve
     scr = sorted(_all("screening"), key=lambda r: r["m"])
-    problems += [f"screening {r['name']}: the answer differs from full evaluation" for r in scr if not r["exact_answer"]]
+    problems += [f"screening {r['name']}: the answer differs from full evaluation" for r in scr if not r["same_answer"]]
     if scr:
         rows["ScreeningRows"] = "\n".join(
             f"{r['name']} & {fint(r['m'])} & {fint(r['dmax'])} & {fsec(r['t_full'])} & {fsec(r['t_tq'])} & "
@@ -203,10 +203,10 @@ def build():
         sp = [r["speedup"] for r in scr]
         keys.update(MaxEdges=fint(max(r["m"] for r in scr)), TQFracMin=f1(min(r["tq_frac"] for r in scr)),
                     TQFracMax=f1(max(r["tq_frac"] for r in scr)), DecMin=f1(min(r["decided"] for r in scr)),
-                    DecMax=f1(max(r["decided"] for r in scr)), CTSSpeedMin=f1(min(sp)), CTSSpeedMax=f1(max(sp)),
-                    CTSSpeedMed=f1(float(np.median(sp))))
-        index.append(f"ScreeningRows, MaxEdges, TQFrac*, Dec*, CTSSpeed*: {len(scr)} networks (results/screening); "
-                     "full evaluation and the solve stage use orcut with integer fractions; times are medians")
+                    DecMax=f1(max(r["decided"] for r in scr)), STSSpeedMin=f1(min(sp)), STSSpeedMax=f1(max(sp)),
+                    STSSpeedMed=f1(float(np.median(sp))))
+        index.append(f"ScreeningRows, MaxEdges, TQFrac*, Dec*, STSSpeed*: {len(scr)} networks (results/screening); "
+                     "full evaluation and the transport solver use orcut in integer arithmetic; times are medians")
 
     ck, cidx, cprob = compute_keys()
     keys.update(ck); index += cidx; problems += cprob
@@ -221,19 +221,33 @@ def _plt():
     return plt
 
 
+STYLE = {"t_full": dict(color="0.3", marker="o", label="full evaluation"), "tq": dict(color="C0", marker="s", label="TQ"),
+         "bf": dict(color="C2", marker="^", label="BF"), "bm": dict(color="C1", marker="v", label="BM"),
+         "tlw": dict(color="C3", marker="D", label="TLW")}     # one color and marker per method, in every figure
+STYLE["t_tq"], STYLE["t_bf"] = STYLE["tq"], STYLE["bf"]
+
+
 def runtime_figures():
-    """Figure 4: total time of full evaluation, TQ, and BF against |E|, one panel per family."""
+    """Figure 4: total time of full evaluation, TQ, and BF against |E|, one panel per family, all panels on the
+    same axes."""
     plt = _plt()
+    from matplotlib.ticker import NullFormatter
     names = {"er": "Erd\u0151s\u2013R\u00e9nyi", "ba": "Barab\u00e1si\u2013Albert", "rgg": "random geometric",
              "ws": "Watts\u2013Strogatz"}
+    bench = _all("benchmark")
+    keys = ("t_full", "t_tq", "t_bf")
+    ms = [p["m"] for b in bench for p in b["points"]]
+    ts = [p[k] for b in bench for p in b["points"] for k in keys]
     made = []
-    for b in _all("benchmark"):
+    for b in bench:
         pts = b["points"]
         fig, ax = plt.subplots(figsize=(3.4, 2.5))
-        for key, style, label in (("t_full", "o-", "full evaluation (orcut)"), ("t_tq", "s-", "TQ"), ("t_bf", "^-", "BF")):
-            ax.loglog([p["m"] for p in pts], [p[key] for p in pts], style, label=label)
+        for k in keys:
+            ax.loglog([p["m"] for p in pts], [p[k] for p in pts], lw=1, ms=3, **STYLE[k])
+        ax.set_xlim(min(ms) / 1.5, max(ms) * 1.5); ax.set_ylim(min(ts) / 2, max(ts) * 2)
+        ax.xaxis.set_minor_formatter(NullFormatter()); ax.yaxis.set_minor_formatter(NullFormatter())   # no collisions
         ax.set_xlabel("$|E|$"); ax.set_ylabel("time (s)"); ax.set_title(names.get(b["family"], b["family"]), fontsize=9)
-        ax.grid(True, which="both", lw=0.3, alpha=0.5); ax.legend(fontsize=6.5, frameon=False)
+        ax.grid(True, which="both", lw=0.3, alpha=0.5); ax.legend(fontsize=6.5, frameon=False, loc="upper left")
         fig.tight_layout()
         made.append(os.path.join(FIG, f"runtime_scaling_{b['family']}.pdf"))
         fig.savefig(made[-1]); plt.close(fig)
@@ -250,13 +264,14 @@ def sweep_figure():
     data = [np.load(f) for f in files]
     th, tm = data[0]["theta"], data[0]["theta_measured"]
     fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.5))
-    for b, lab in (("tq", "TQ"), ("bm", "BM"), ("tlw", "TLW")):
+    for b in ("tq", "bm", "tlw"):
+        st = STYLE[b]
         Y = np.vstack([d[f"decided_{b}"] for d in data])
-        line, = axes[0].plot(th, np.median(Y, axis=0), lw=1, label=lab)
-        axes[0].fill_between(th, Y.min(axis=0), Y.max(axis=0), color=line.get_color(), alpha=0.15, lw=0)
+        axes[0].plot(th, np.median(Y, axis=0), lw=1, color=st["color"], label=st["label"])
+        axes[0].fill_between(th, Y.min(axis=0), Y.max(axis=0), color=st["color"], alpha=0.15, lw=0)
         M = np.vstack([d[f"speedup_measured_{b}"] for d in data])
-        axes[1].plot(tm, np.median(M, axis=0), "o-", ms=2.2, lw=0.8, color=line.get_color())
-        axes[1].fill_between(tm, M.min(axis=0), M.max(axis=0), color=line.get_color(), alpha=0.15, lw=0)
+        axes[1].plot(tm, np.median(M, axis=0), lw=1, ms=3, color=st["color"], marker=st["marker"])
+        axes[1].fill_between(tm, M.min(axis=0), M.max(axis=0), color=st["color"], alpha=0.15, lw=0)
     axes[0].set_ylabel("decided (%)"); axes[1].set_ylabel("speedup"); axes[1].set_yscale("log")
     for ax in axes:
         ax.set_xlabel(r"threshold $\vartheta$"); ax.grid(True, lw=0.3, alpha=0.5)

@@ -1,5 +1,6 @@
-"""Screen-then-solve (Algorithm 1): the edges with lazy OR curvature below a threshold, deciding as many as
-possible with the bound and solving the others exactly with orcut. Every decision compares integers."""
+"""Screen-then-solve (Algorithm 1): the edges with lazy OR curvature below a threshold. The bound decides
+the edges it can, and the transport solver (orcut, in integer arithmetic) the others. Every decision compares
+integers."""
 import time
 from fractions import Fraction
 
@@ -11,8 +12,8 @@ from .tq_lazy import tq_lazy
 
 def screen_then_solve(graph, theta=0, n_jobs=None):
     """For an ``orcut.Graph``, the mask of its edges (in ``graph.edges`` order) with kappa < theta, for a
-    rational ``theta`` (an int, a Fraction, or a float read exactly). Returns a dict with the mask, the edges
-    the bound decided, and the time of the bound and of the solve stage."""
+    rational threshold ``theta`` (an int, a Fraction, or a float, read as the rational it represents). Returns
+    a dict with the mask, the edges the bound decided, and the times of the bound and of the transport solver."""
     th = Fraction(theta)
     a, b = th.numerator, th.denominator                     # kappa < theta  <=>  b (den - num) < a den
     ge = np.ascontiguousarray(np.asarray(graph.edges), np.int64)

@@ -1,7 +1,7 @@
 """The graphs of Section 6. Every graph is undirected, simple, and restricted to its largest connected
 component; the generators are seeded, so a name always denotes the same edge set.
 
-  REGISTRY   the random graphs and real networks of Table 2 (and of Table 3 and the kappa* stage)
+  REGISTRY   the random graphs and real networks of Tables 2 and 3 (and of the paragraph after Theorem 5.2)
   LARGE      the networks of Table 4 and Figure 5, downloaded once into experiments/data/large/
   FAMILIES   the four random families of Figure 4
 """
@@ -219,8 +219,8 @@ def hyperbolic(n, R, alpha, T, seed=0):
     [1, cosh(alpha R)], and edges with probability 1 / (1 + exp((d - R) / 2T)) (T = 0: d <= R). Pairs are
     drawn in tiles of the upper triangle, one random stream per tile, so the tile size is fixed."""
     rng = np.random.default_rng(seed)
-    theta = rng.random(n) * (2.0 * np.pi)
-    cos_t, sin_t = np.cos(theta), np.sin(theta)
+    angle = rng.random(n) * (2.0 * np.pi)
+    cos_t, sin_t = np.cos(angle), np.sin(angle)
     cR = np.cosh(alpha * R)
     ca = 1.0 + rng.random(n) * (cR - 1.0)                     # cosh(alpha r)
     sa = np.sinh(np.arccosh(ca))

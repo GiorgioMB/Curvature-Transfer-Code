@@ -5,12 +5,13 @@ Code of the experiments (Section 6) of
 > Giorgio Micaletto and Tebe Nigrelli. *From Proxy to Guarantee: Two-Sided Ollivier–Ricci Bounds from Balanced
 > Forman Curvature.* 2026.
 
-The library `tqbound` computes the triangle–quadrangle (TQ) bound of Theorem 5.3, the full range of
-Theorem 5.2, screen-then-solve (Algorithm 1), BF, and the baselines of Bhattacharya and Mukherjee (BM) and of
-Tian, Lubberts and Weber (TLW). `main.py` runs every experiment and writes the numbers, tables, and figures that
-the manuscript reads. Exact curvatures, and the baseline of every timing, come from
-[orcut](https://github.com/GiorgioMB/orcut) 1.3.1 (`faster-or-curvature`) with integer fractions; the Lean
-formalization of the theorems is in [BF-OR-Lean](https://github.com/GiorgioMB/BF-OR-Lean).
+The library `tqbound` computes TQ, the bound of Theorem 5.3; the full range of Theorem 5.2; screen-then-solve
+(Algorithm 1); BF; and the baselines BM (Bhattacharya and Mukherjee) and TLW (Tian, Lubberts and Weber), whose
+theorems `tqbound/baselines.py` cites. `main.py` runs every experiment and writes the numbers, tables, and
+figures that the manuscript reads. Reference curvatures, and the baseline of every timing, come from
+[orcut](https://github.com/GiorgioMB/orcut) (`faster-or-curvature` on PyPI, at the version pinned in
+`pyproject.toml`) in integer arithmetic. The Lean formalization of the theorems is
+[BF-OR-Lean](https://github.com/GiorgioMB/BF-OR-Lean), at the commit that Appendix C of the paper pins.
 
 ## Where each result comes from
 
@@ -18,12 +19,12 @@ formalization of the theorems is in [BF-OR-Lean](https://github.com/GiorgioMB/BF
 |---|---|---|
 | Table 2: settled signs and widths, non-lazy measure | `tightness`, `range` | `tq_general`, `bm_tlw`, `full_range` |
 | Table 3: the most curved edges | `tightness` (`recovery`) | `tq_general`, `bm_tlw` |
-| The lazy measure, idleness 1/2, a degree-biased walk | `measures` | `tq_general`, `full_range` |
-| The κ* stage (after Theorem 5.2) | `kstar` | `tq_lazy`, `full_range` |
-| Table 4: screen-then-solve at θ = 0 | `screening` | `screen_then_solve` |
+| The lazy measure, idleness 1/2, and a degree-biased walk (after Table 2) | `measures` | `tq_general`, `full_range` |
+| The full range as a stage of Algorithm 1 (after Theorem 5.2) | `kstar` | `tq_lazy`, `full_range` |
+| Table 4: screen-then-solve at ϑ = 0 | `screening` | `screen_then_solve` |
 | Figure 4: runtimes | `benchmark` | `tq_lazy`, `bf` |
-| Figure 5: every threshold | `sweep` | `tq_general`, `bm_tlw` |
-| Code availability statement | the provenance of every task | |
+| Figure 5: every threshold ϑ in [−2, 1] | `sweep` | `tq_general`, `bm_tlw` |
+| Code Availability | the provenance of every task | |
 
 `generated/INDEX.md`, written with the numbers, says what each `\res` key is and which results it comes from.
 
@@ -31,12 +32,12 @@ formalization of the theorems is in [BF-OR-Lean](https://github.com/GiorgioMB/BF
 
 ```bash
 uv sync --frozen --extra experiments --extra dev      # or: pip install -e ".[experiments,dev]"
-uv run python -m pytest -q tests                       # 37 checks, under a minute once the kernels are compiled
+uv run python -m pytest -q tests                       # the first run also compiles the Numba kernels
 ```
 
-`tests/test_tq.py` checks the bounds against orcut; `tests/test_graphs.py` checks that the generators are
-seeded (the same seed gives the same graph, in any process), that they sample the models they claim, and pins
-the random graphs of the paper by a hash.
+`tests/test_tq.py` checks the bounds against orcut in integer arithmetic. `tests/test_graphs.py` checks that the
+generators are seeded (the same seed gives the same graph, in any process), that they sample the models they
+claim, and that the random graphs of the paper match their pinned hashes.
 
 ## Run
 
@@ -50,29 +51,30 @@ slurm/submit.sh                  # the experiments of the paper
 
 `submit.sh` plans the tasks (`tasks/compute.txt`, `tasks/timing.txt`), compiles the kernels, and downloads the
 large networks on the login node, then submits two job arrays and a gather that runs after both. Compute tasks
-(4 cores, 32 GB) are throughput: the tightness of every graph, and the full range and the other measures on
-chunks of 500 edges, so that the integer programs at hubs spread over many tasks. Timing tasks, whose times the
-paper reports, run one per exclusive node with a fixed number of threads. Rerunning resumes: a task whose output
-exists finishes at once.
+are throughput: the tightness of every graph, and the full range and the other measures on chunks of edges
+(`python main.py plan -h` lists the sizes), so that the integer programs at hubs spread over many tasks. Timing
+tasks, whose times the paper reports, run one per exclusive node with a fixed number of threads. The
+`slurm/*.sbatch` files set the resources. Rerunning resumes: a task whose output exists finishes at once.
 
 The gather writes `generated/numbers.tex` (every `\res` and `\resrows` key), `generated/INDEX.md`, and
 `figures_paper/`; copy both directories next to the manuscript. It refuses to write if any check failed: a
-bound violated on some edge (checked exactly against orcut), the chain of Theorem 5.2 broken, screen-then-solve
-disagreeing with full evaluation, or tasks run with different software. Every task records its provenance in
-`results/_tasks/` (times, cores, memory, node, processor, cluster, Slurm ids, versions), which gives the keys of
-the code availability statement.
+bound violated on some edge (checked against orcut in integer arithmetic), the chain of Theorem 5.2 broken, an
+answer of screen-then-solve that differs from that of full evaluation, or tasks run with different software.
+Every task records its provenance in `results/_tasks/` (times, cores, memory, node, processor, cluster, Slurm
+ids, versions), which gives the keys of the Code Availability section. The numbers of the paper come from one
+run of the commit that the paper pins.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `tqbound/tq_lazy.py` | TQ for the lazy measure, in exact integers, and BF |
+| `tqbound/tq_lazy.py` | TQ for the lazy measure, in integer arithmetic, and BF |
 | `tqbound/tq_general.py` | TQ for one-step measures (lazy, uniform idleness, idleness w_j, degree-biased), in float64 |
 | `tqbound/full_range.py` | the full range of Theorem 5.2 |
-| `tqbound/screen.py` | screen-then-solve (Algorithm 1), exact for every rational threshold |
+| `tqbound/screen.py` | screen-then-solve (Algorithm 1) for every rational threshold, with decisions in integers |
 | `tqbound/baselines.py` | BM and TLW (non-lazy measure) |
 | `experiments/graphs.py` | every graph: the registry of Tables 2 and 3, the networks of Table 4, the families of Figure 4 |
 | `experiments/steps.py` | the experiments, one function per task |
 | `experiments/paper.py` | the numbers, tables, and figures of the paper |
 | `main.py`, `slurm/` | planning, running, and gathering the tasks |
-| `tests/test_tq.py`, `tests/test_graphs.py` | checks against orcut; seeded and correct generators, pinned graphs |
+| `tests/test_tq.py`, `tests/test_graphs.py` | checks against orcut; seeded generators, the models they sample, pinned graphs |

@@ -159,7 +159,7 @@ def warmup():
         S.tq(ip, ix, ge, mode, 2)
     adj, deg = S.adjacency(ip, ix)
     edges = [(int(a), int(b)) for a, b in ge[:10]]
-    lower_and_relaxed(adj, deg, edges, 0.0, exact=True)
+    lower_and_relaxed(adj, deg, edges, 0.0, fractions=True)
     upper_end(adj, deg, 0.0, *edges[0])
     screen_then_solve(g, 0)
 
