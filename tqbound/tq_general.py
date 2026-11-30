@@ -5,7 +5,7 @@ The measure of a vertex u is mu_u(u) = alpha_u and mu_u(v) = (1 - alpha_u) omega
              of each edge, from which Corollary 5.4 gives every idleness in [w_j, 1];
   wmode      0: uniform, omega_v = 1;  1: degree-biased, omega_v = 1/d_v.
 For every edge: the lower end 1 - (cost of the greedy plan of Theorem 5.3 (iv)), and the upper end
-1 - 2 tau + eta' - D_3 of Theorem 5.3 (ii), with eta' as in (iv). Only the local data is read (Definition 5.1):
+1 - 2 tau + eta' - D_3 of Theorem 5.3 (ii) with the eta' of (iv) in place of eta. Only the local data is read (Definition 5.1):
 the lists of i, j, U_i, and C, and the degrees in them.
 """
 import numpy as np

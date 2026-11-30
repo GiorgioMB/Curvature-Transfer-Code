@@ -5,14 +5,16 @@ w_j = a + 1, and Delta = w_i - w_j = b - a. By Lemma 4.1 the residual is Delta o
 U_i, against a demand w_j on U_j, with tau = |U_j| w_j. Only the local data is read (Definition 5.1): the lists
 of i, j, U_i, and C, and the degrees in them.
 
-  lower end  kappa >= 1 - W_up / L, with W_up the cost of the greedy plan of Theorem 5.3 (iv): cross edges
-             (cost 1); vertices of C not adjacent to all of U_j, along their edges into U_j (cost 1); paths of
-             length two through C and U_i (cost 2); then j and the vertices of C adjacent to all of U_j
-             (cost 1), the rest of S (cost 2), and the rest of U_i (cost 3).
-  upper end  kappa <= 1 - W_lo / L, with W_lo = 2 tau - eta' + D_3. The term of eta' at i and j is Delta: no
-             flow passes along (i, j), and O_i = 0, O_j = tau (O_u as in Theorem 5.3 (iv)). The rest of eta'
-             is, over the connected components of the cross edges and of the edges from C into U_j, the
-             smaller of the capped supply and the capped demand.
+  lower end  kappa >= 1 - W_up / L, with W_up the cost of the greedy plan of Theorem 5.3 (iv), which serves
+             the pairs (p, q) with r(p) > 0 > r(q) in decreasing order of phi(p) - dist_∅(p, q): phi = 3 on
+             U_i, and on S phi = 1 for a vertex adjacent to all of U_j and phi = 2 otherwise. In that order:
+             cross edges (cost 1); edges into U_j from the vertices of C with phi = 2 (cost 1); paths of length
+             two through C and U_i (cost 2); then j and the vertices of C with phi = 1 (cost 1), the rest of S
+             (cost 2), and the rest of U_i (cost 3).
+  upper end  kappa <= 1 - W_lo / L, with W_lo = 2 tau - eta' + D_3: Theorem 5.3 (ii) with the eta' of (iv) in
+             place of eta. The term of eta' at i and j is Delta: no flow passes along (i, j), and O_i = 0,
+             O_j = tau. The rest of eta' is the sum, over the connected components of the cross edges and of
+             the edges from C into U_j, of min{r̂₊, r̂₋} of the component.
 
 Every decision compares integers.
 """

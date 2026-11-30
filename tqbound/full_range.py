@@ -1,10 +1,11 @@
 """The full range of Theorem 5.2: the minimum and the maximum of kappa_mu(i, j) over all graphs consistent with
 the local data of (i, j).
 
-  lower end   1 - W1(mu_i, mu_j) for the distances of the graph of listed edges (every pair of U_i x U_j that
-              the local data does not join within distance 2 is at distance 3), by orcut on that local graph;
-  upper end   the integer program over the admissible sets F of pairs {u, y}, y in U_j, u in (U_j u Z) - {y},
-              with every vertex v in at most dbar_v pairs (scipy.optimize.milp, HiGHS);
+  lower end   1 - W1(mu_i, mu_j) with dist_∅, the distances of the graph of listed edges (every pair of
+              U_i x U_j that the local data does not join within distance 2 is at distance 3), by orcut on
+              that local graph;
+  upper end   the integer program over the admissible sets F of candidate pairs (u, y), y in U_j,
+              u in (U_j u Z) - {y}, with every vertex v in at most dbar_v pairs (scipy.optimize.milp, HiGHS);
   relaxation  the same without the free degrees: orcut on the local graph with one extra vertex joined to
               every open vertex of U_i and U_j (an upper bound on the upper end; a second minimum cut).
 
@@ -95,7 +96,7 @@ def upper_end(adj, deg, measure, u, v, time_limit=60.0):
             else:                                          # outside U_i x U_j (Lemma 4.1): 1 or 2
                 c = 1 if q in adj[p] else 2
             arcs_p.append(a_); arcs_q.append(b_); arcs_c.append(c)
-    # candidate pairs {w, y} of F: w in Z or U_j adjacent to a vertex x with an unknown pair to y
+    # candidate pairs (w, y) of F: w in Z or U_j adjacent to a vertex x with an unknown pair to y
     open_y = {y for y in Uj if B['sy'][y] > 0}
     hub_of = {}                                            # (x, y) -> list of candidate pair keys
     cand = {}
