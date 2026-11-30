@@ -166,6 +166,9 @@ def tightness(spec, threads, force=False):
 
 
 # --------------------------------------------------------------------------------- full range (Table 2)
+MILP_LIMIT, MILP_BUDGET = 1800.0, 18000.0   # seconds per integer program, and of integer programs per task
+DEGREE_TOL = 1e-6   # HiGHS meets the constraints to 1e-7 and integrality to 1e-6: the chain tolerance for the
+                    # degree-biased walk, the one measure evaluated in floating point (1e-9 for the others)
 _W = {}
 
 
@@ -208,12 +211,13 @@ def _full_range(adj, deg, edges, measure, up_tq, threads, limit, fractions, budg
 
 
 def _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved, tol=1e-9):
-    """Edges where the chain TQ lower <= lower end <= kappa <= upper end <= relaxation, TQ upper fails."""
+    """Edges where the chain TQ lower <= lower end <= kappa <= upper end <= relaxation, TQ upper fails by more
+    than tol."""
     return int(np.sum(((lo > lo_s + tol) | (lo_s > k + tol) | (k > hi_s + tol) | (hi_s > hi_f + tol)
                        | (hi_s > up + tol))[solved]))
 
 
-def range_chunk(spec, c, K, threads, time_limit=60.0, budget=None, force=False):
+def range_chunk(spec, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False):
     """The full range of Theorem 5.2 for the non-lazy measure on chunk c of K of the edges of a graph."""
     key = f"{c:05d}of{K:05d}"
     if done("range", spec.tag, key) and not force:
@@ -274,7 +278,7 @@ MEASURES = (("lazy", "lazy", (0, 0.0, 0)), ("half", "wj", (2, 0.0, 0)), ("degree
 # name, measure of full_range, mode of tq_general; "half" is computed at the idleness w_j of each edge
 
 
-def measures_chunk(spec, name, c, K, threads, time_limit=60.0, budget=None, force=False):
+def measures_chunk(spec, name, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False):
     """TQ and the full range for one measure on chunk c of K of the edges of a graph."""
     key = f"{name}-{c:05d}of{K:05d}"
     if done("measures", spec.tag, key) and not force:
@@ -307,7 +311,8 @@ def measures_chunk(spec, name, c, K, threads, time_limit=60.0, budget=None, forc
         lo, up, lo_s, hi_s, hi_f = cf * lo, cf * up, cf * lo_s, cf * hi_s, cf * hi_f
     save("measures", spec.tag, {"name": spec.name, "tag": spec.tag, "measure": name, "c": c, "K": K,
                                 "m_part": int(len(idx)),
-                                "violations": _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved)},
+                                "violations": _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved,
+                                                                DEGREE_TOL if name == "degree" else 1e-9)},
          {"lo": lo, "up": up, "lo_s": lo_s, "hi_s": hi_s, "solved": solved, "settled_tq": settled_tq, "settled_r": settled_r}, key=key)
     return True
 

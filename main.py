@@ -114,7 +114,7 @@ def _cpu_model():
         return platform.processor() or platform.machine()
 
 
-def run(task_list, index, threads, reps=5, limit=60.0, budget=7200.0, force=False):
+def run(task_list, index, threads, reps=5, limit=S.MILP_LIMIT, budget=S.MILP_BUDGET, force=False):
     """Run one task of a list and record its provenance; returns True if it ran."""
     import orcut
     import scipy
@@ -200,9 +200,10 @@ def main():
     for p in (p_task, p_all):
         p.add_argument("--threads", type=int, default=None, help="threads (default: Slurm's cores, else numba's)")
         p.add_argument("--reps", type=int, default=5, help="timing repetitions")
-        p.add_argument("--milp-time-limit", type=float, default=60.0, help="seconds per integer program")
-        p.add_argument("--range-budget", type=float, default=7200.0,
-                       help="seconds of integer programs per task; edges beyond are left unsolved")
+        p.add_argument("--milp-time-limit", type=float, default=S.MILP_LIMIT,
+                       help="seconds per integer program (default: %(default)s)")
+        p.add_argument("--range-budget", type=float, default=S.MILP_BUDGET,
+                       help="seconds of integer programs per task; edges beyond are left unsolved (default: %(default)s)")
         p.add_argument("--force", action="store_true", help="recompute outputs that exist")
     sub.add_parser("gather"); sub.add_parser("warmup")
     sub.add_parser("download").add_argument("--quick", action="store_true")

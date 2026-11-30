@@ -52,13 +52,15 @@ slurm/submit.sh                  # the experiments of the paper
 `submit.sh` plans the tasks (`tasks/compute.txt`, `tasks/timing.txt`), compiles the kernels, and downloads the
 large networks on the login node, then submits two job arrays and a gather that runs after both. Compute tasks
 are throughput: the tightness of every graph, and the full range and the other measures on chunks of edges
-(`python main.py plan -h` lists the sizes), so that the integer programs at hubs spread over many tasks. Timing
+(`python main.py plan -h` lists the sizes), so that the integer programs at hubs spread over many tasks;
+`python main.py task -h` lists their time limits. Timing
 tasks, whose times the paper reports, run one per exclusive node with a fixed number of threads. The
 `slurm/*.sbatch` files set the resources. Rerunning resumes: a task whose output exists finishes at once.
 
 The gather writes `generated/numbers.tex` (every `\res` and `\resrows` key), `generated/INDEX.md`, and
 `figures_paper/`; copy both directories next to the manuscript. It refuses to write if any check failed: a
-bound violated on some edge (checked against orcut in integer arithmetic), the chain of Theorem 5.2 broken, an
+bound violated on some edge (checked against orcut in integer arithmetic), the chain of Theorem 5.2 broken
+(beyond the solver's tolerance for the degree-biased walk, which is evaluated in floating point), an
 answer of screen-then-solve that differs from that of full evaluation, or tasks run with different software.
 Every task records its provenance in `results/_tasks/` (times, cores, memory, node, processor, cluster, Slurm
 ids, versions), which gives the keys of the Code Availability section. The numbers of the paper come from one
