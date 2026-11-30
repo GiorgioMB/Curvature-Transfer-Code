@@ -1,13 +1,15 @@
 #!/bin/bash
 # One task of tasks/timing.txt per array element, each on a whole node so that no other job runs beside a
-# timing (submitted by slurm/submit.sh). Give every timing task the same processor: uncomment the constraint and
-# pick a feature of your cluster (on Triton, `slurm features` lists them).
+# timing (submitted by slurm/submit.sh). Every timing task runs in one partition, so that all reported times
+# come from one processor type. Triton refuses --mem=0, so the memory request is explicit; `sinfo -p batch-csl
+# -o "%c %m"` lists the cores and memory (MB) of the nodes. Options given to sbatch override these, for
+# example: sbatch -p batch-milan --mem=200G --array=... slurm/timing.sbatch
 #SBATCH --job-name=tq-timing
 #SBATCH --exclusive
-#SBATCH --mem=0
+#SBATCH --partition=batch-csl
+#SBATCH --mem=128G
 #SBATCH --time=06:00:00
 #SBATCH --output=logs/timing-%A_%a.out
-##SBATCH --constraint=CHANGE_ME
 set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 THREADS=${TIMING_THREADS:-32}
