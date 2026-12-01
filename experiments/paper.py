@@ -12,6 +12,7 @@ import re
 import numpy as np
 
 from . import graphs
+from .steps import MILP_LIMIT
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS, GEN, FIG = (os.path.join(ROOT, d) for d in ("results", "generated", "figures_paper"))
@@ -151,7 +152,6 @@ def build():
         index.append(f"GapLoMean, GapHiMean: non-lazy measure; mean over the {len(comp)} graphs with a complete "
                      "attainable range of the per-graph mean gap between TQ and its ends; SignGapMax: largest difference "
                      "of settled signs, in percentage points (results/range)")
-    from .steps import MILP_LIMIT
     try:
         with open(os.path.join(ROOT, "tasks", "plan.json")) as fh:
             plan_ = json.load(fh)
@@ -161,11 +161,11 @@ def build():
     above = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] > cap]
     absent = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] <= cap]
     unsolved = [prose[r["tag"]] for r in tight if r["tag"] in rng and not rng[r["tag"]]["complete"]]
-    clauses = ([f"on {_join(above)}, with more than {fint(cap)} edges, we did not run its integer programs"] if above else []) \
+    clauses = ([f"on {_join(above)}, with more than {fint(cap)} edges, they were not run"] if above else []) \
         + ([f"on {_join(unsolved)} some did not finish within {MILP_LIMIT / 60:g} minutes"] if unsolved else []) \
         + ([f"on {_join(absent)} they have not been run"] if absent else [])
-    if clauses:
-        keys["RangeMissing"] = "; ".join(clauses)
+    keys["RangeMissing"] = (" The attainable range is missing where its integer programs were not all solved: "
+                            + "; ".join(clauses) + ".") if clauses else ""             # a sentence, or nothing
     if plan_.get("measures_max_edges"):
         keys["MeasMaxEdges"] = fint(plan_["measures_max_edges"])
     index.append("RangeMissing: why Table 2 lacks the attainable range of some graphs (the plan's range_max_edges, and "
@@ -219,6 +219,7 @@ def build():
             keys[f"Sweep{kb}DecMin"] = f1(min(r[b]["decided_min"] for r in sw))
             keys[f"Sweep{kb}SpeedMed"] = f1(float(np.median([r[b]["speedup_bulk_median"] for r in sw])))
         keys["SweepTQSpeedMin"] = f1(min(r["tq"]["speedup_min"] for r in sw))
+        keys["SweepMaxEdges"] = fint(max(r["m"] for r in sw))
         index.append(f"Sweep*DecMin (smallest share decided at any threshold k/1000 in [-2, 1] and any network), "
                      f"Sweep*SpeedMed (median over networks of the median measured speedup over the thresholds k/20 "
                      f"between the 1% and 99% quantiles of kappa), SweepTQSpeedMin (smallest measured speedup): "
@@ -236,6 +237,11 @@ def build():
                 gl.append(np.mean([o["gap_lo"] for o in ok])); gh.append(np.mean([o["gap_hi"] for o in ok]))
                 sg.append(max(o["range_sign"] - o["tq_sign"] for o in ok))
         keys.update(MeasGapLo=f3(max(gl)), MeasGapHi=f3(max(gh)), MeasSignGap=f1(max(sg)))
+        label = {"lazy": "the lazy measure", "half": "idleness~$1/2$", "degree": "the degree-biased walk"}
+        miss = [f"for {label[nm]} on {_join([prose[m['tag']] for m in meas if not m[nm]['complete']])}"
+                for nm in ("lazy", "half", "degree") if any(not m[nm]["complete"] for m in meas)]
+        keys["MeasMissing"] = (" The attainable range is missing " + "; ".join(miss) + ", where some integer programs "
+                               f"did not finish within {MILP_LIMIT / 60:g} minutes.") if miss else ""
 
         def mcell(mr, name, what):
             o, fmt = mr[name], (f1 if what == "sign" else fw)
@@ -265,20 +271,15 @@ def build():
     problems += [f"screening {r['name']}: the answer differs from full evaluation" for r in scr if not r["same_answer"]]
     if scr:
         rows["ScreeningRows"] = "\n".join(
-            f"{r['name']} & {fint(r['m'])} & {fint(r['dmax'])} & " + (f"{r['rho']:.2f}" if "rho" in r else "--")
-            + f" & {fsec(r['t_full'])} & {fsec(r['t_tq'])} & "
+            f"{r['name']} & {fint(r['m'])} & {fint(r['dmax'])} & {fsec(r['t_full'])} & {fsec(r['t_tq'])} & "
             f"{f1(r['decided'])} & {f1(r['speedup'])}$\\times$ \\\\" for r in scr)
         sp = [r["speedup"] for r in scr]
         keys.update(MaxEdges=fint(max(r["m"] for r in scr)), TQFracMin=f1(min(r["tq_frac"] for r in scr)),
                     TQFracMax=f1(max(r["tq_frac"] for r in scr)), DecMin=f1(min(r["decided"] for r in scr)),
                     DecMax=f1(max(r["decided"] for r in scr)), STSSpeedMin=f1(min(sp)), STSSpeedMax=f1(max(sp)),
                     STSSpeedMed=f1(float(np.median(sp))))
-        if all("rho" in r for r in scr) and len(scr) > 2:
-            from scipy.stats import spearmanr
-            keys["RhoSpeedCorr"] = f"{spearmanr([r['rho'] for r in scr], sp).statistic:.2f}"
         index.append(f"ScreeningRows, MaxEdges, TQFrac*, Dec*, STSSpeed*: {len(scr)} networks (results/screening); "
-                     "full evaluation and the transport solver use orcut in integer arithmetic; times are medians; RhoSpeedCorr: "
-                     "Spearman correlation between the read ratio rho and the speedup")
+                     "full evaluation and the transport solver use orcut in integer arithmetic; times are medians")
 
     ck, cidx, cprob = compute_keys()
     keys.update(ck); index += cidx; problems += cprob

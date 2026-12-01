@@ -360,6 +360,7 @@ class LargeSpec:
     url: str
     fmt: str          # snap: whitespace edge list with '#' comments; csv: header id_1,id_2; npz: CSR of gnn-benchmark
     min_edges: int    # the parsed graph must have at least this many edges (below the size of the source)
+    sweep: bool = True                # also in Figure 5 (every threshold)
 
 
 LARGE = [  # by number of edges; source: the citation key of the paper
@@ -377,8 +378,15 @@ LARGE = [  # by number of edges; source: the citation key of the paper
     LargeSpec("Coauthor-Phys.", "coauthor_physics", GNN + "ms_academic_phy.npz", "npz", 240_000),             # shchur
     LargeSpec("GitHub", "musae_github", MUSAE + "git_edges.csv", "csv", 285_000),             # rozemberczki_multiscale_2021
     LargeSpec("Epinions", "soc_epinions1", SNAP + "soc-Epinions1.txt.gz", "snap", 400_000),   # richardson_trust_2003
-    LargeSpec("Amazon", "com_amazon", SNAP + "bigdata/communities/com-amazon.ungraph.txt.gz", "snap", 900_000),  # yang
-    LargeSpec("DBLP", "com_dblp", SNAP + "bigdata/communities/com-dblp.ungraph.txt.gz", "snap", 1_000_000),      # yang
+    LargeSpec("Amazon", "com_amazon", SNAP + "bigdata/communities/com-amazon.ungraph.txt.gz", "snap", 900_000),  # yang_defining_2012
+    LargeSpec("DBLP", "com_dblp", SNAP + "bigdata/communities/com-dblp.ungraph.txt.gz", "snap", 1_000_000),      # yang_defining_2012
+    # larger networks, in Table 4 only: Figure 5 solves the undecided edges at 183 thresholds and bounds
+    LargeSpec("Youtube", "com_youtube", SNAP + "bigdata/communities/com-youtube.ungraph.txt.gz", "snap", 2_800_000, False),  # yang_defining_2012
+    LargeSpec("Wiki-Talk", "wiki_talk", SNAP + "wiki-Talk.txt.gz", "snap", 4_000_000, False),      # leskovec_signed_2010
+    LargeSpec("Skitter", "as_skitter", SNAP + "as-skitter.txt.gz", "snap", 10_500_000, False),     # leskovec_graphs_2005
+    LargeSpec("Pokec", "soc_pokec", SNAP + "soc-pokec-relationships.txt.gz", "snap", 20_000_000, False),  # takac_data_2012
+    LargeSpec("LiveJournal", "com_lj", SNAP + "bigdata/communities/com-lj.ungraph.txt.gz", "snap", 33_000_000, False),  # yang_defining_2012
+    LargeSpec("Orkut", "com_orkut", SNAP + "bigdata/communities/com-orkut.ungraph.txt.gz", "snap", 110_000_000, False),  # yang_defining_2012
 ]
 LARGE_QUICK = ["Deezer"]
 
@@ -419,24 +427,31 @@ def _parse(spec, raw):
     return int(len(ids)), np.unique(np.sort(inv.reshape(-1, 2).astype(np.int64), axis=1), axis=0)
 
 
-def load_large(spec):
-    """(n, edges) of the largest connected component of a network of LARGE, downloaded and cached on first use."""
+def fetch_large(spec):
+    """The raw file of a network of LARGE, downloaded on first use."""
     d = os.path.join(DATA, "large")
     os.makedirs(d, exist_ok=True)
-    cache = os.path.join(d, f"{spec.tag}.npz")
+    base = os.path.basename(spec.url)
+    src = os.path.join(d, f"{spec.tag}.raw" + (".txt.gz" if base.endswith(".txt.gz") else os.path.splitext(base)[1]))
+    if not os.path.exists(src):
+        print(f"downloading {spec.url}", flush=True)
+        _download(spec.url, src)
+    return src
+
+
+def load_large(spec):
+    """(n, edges) of the largest connected component of a network of LARGE, parsed and cached on first use."""
+    cache = os.path.join(DATA, "large", f"{spec.tag}.npz")
     if not os.path.exists(cache):
-        base = os.path.basename(spec.url)
-        src = os.path.join(d, f"{spec.tag}.raw" + (".txt.gz" if base.endswith(".txt.gz") else os.path.splitext(base)[1]))
-        if not os.path.exists(src):
-            print(f"downloading {spec.url}", flush=True)
-            _download(spec.url, src)
+        src = fetch_large(spec)
         with open(src, "rb") as fh:
             n0, e0 = _parse(spec, fh.read())
         if len(e0) < spec.min_edges:
             raise RuntimeError(f"{spec.name}: {len(e0)} edges, expected at least {spec.min_edges}; delete {src}")
         n, e = largest_component(n0, e0)
-        np.savez_compressed(cache + ".tmp.npz", n=n, edges=e, raw_nodes=n0, raw_edges=len(e0))
-        os.replace(cache + ".tmp.npz", cache)
+        tmp = f"{cache}.{os.getpid()}.tmp.npz"                      # tasks on other nodes may parse it too
+        np.savez_compressed(tmp, n=n, edges=e, raw_nodes=n0, raw_edges=len(e0))
+        os.replace(tmp, cache)
     z = np.load(cache)
     return int(z["n"]), z["edges"]
 

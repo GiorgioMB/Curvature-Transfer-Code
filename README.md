@@ -50,12 +50,22 @@ slurm/submit.sh                  # the experiments of the paper
 ```
 
 `submit.sh` plans the tasks (`tasks/compute.txt`, `tasks/timing.txt`), compiles the kernels, and downloads the
-large networks on the login node, then submits two job arrays and a gather that runs after both. Compute tasks
-are throughput: the tightness of every graph, and the attainable range and the other measures on chunks of edges
-(`python main.py plan -h` lists the sizes), so that the integer programs at hubs spread over many tasks;
-`python main.py task -h` lists their time limits. Timing
-tasks, whose times the paper reports, run one per exclusive node with a fixed number of threads. The
-`slurm/*.sbatch` files set the resources. Rerunning resumes: a task whose output exists finishes at once.
+large networks on the login node (the first task that loads a network parses it), then submits two job arrays and
+a gather that runs after both. Each job of an array is a worker that runs every N-th task of its list in turn,
+N the size of the array, and starts no task after `STOP_AFTER` hours (12 by default), so that jobs are few and
+long-lived. Compute tasks are throughput: the tightness of every graph, and the attainable range and the other
+measures on chunks of edges (`python main.py plan -h` lists the sizes), so that the integer programs at hubs
+spread over many tasks; `python main.py task -h` lists their time limits. Timing tasks, whose times the paper
+reports, run on exclusive nodes with a fixed number of threads. The `slurm/*.sbatch` files set the resources.
+Resubmitting resumes: a task whose output exists is skipped.
+
+To recompute chosen tasks, delete their outputs and run workers over the list that `forget` writes, for example
+the chunks whose integer programs did not all finish:
+
+```bash
+python main.py forget --list tasks/compute.txt --unsolved --write tasks/rerun.txt
+sbatch --array=0-$(( $(wc -l < tasks/rerun.txt) - 1 )) slurm/compute.sbatch --list tasks/rerun.txt
+```
 
 The gather writes `generated/numbers.tex` (every `\res` and `\resrows` key), `generated/INDEX.md`, and
 `figures_paper/`; copy both directories next to the manuscript. It refuses to write if any check failed: a

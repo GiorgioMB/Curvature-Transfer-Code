@@ -1,14 +1,19 @@
 """The experiments of the paper (Section 6), as independent tasks for Slurm job arrays.
 
   python main.py plan [--quick] [--only ...]             write tasks/compute.txt and tasks/timing.txt
-  python main.py task --list tasks/compute.txt --index 7  run one task (in an array, the index comes from Slurm)
+  python main.py task --list tasks/compute.txt --index 7  run one task
+  python main.py task --list L --worker W --workers N     run the tasks W, W + N, W + 2N, ... of L in turn (in an
+                                                          array, W and N come from Slurm)
+  python main.py forget --list L [--unsolved]             delete the outputs of the tasks of L (or of those whose
+                                                          integer programs did not all finish), so that they rerun
   python main.py gather                                   merge the chunks, write generated/ and figures_paper/
   python main.py all [--quick]                            plan, run every task in this process, gather
   python main.py warmup                                   compile the kernels once, before the arrays
   python main.py download [--quick]                       fetch the networks of Table 4 (needs internet)
 
-Compute tasks are throughput; timing tasks are those whose times the paper reports, run one per dedicated
-node. Every task resumes (its output is kept unless --force) and records its provenance in results/_tasks/
+Compute tasks are throughput; timing tasks are those whose times the paper reports, run on dedicated nodes.
+Each job of an array is a worker that runs many tasks in turn, so that jobs last long. Every task resumes (its
+output is kept unless --force, or until forget deletes it) and records its provenance in results/_tasks/
 (times, cores, memory, node, processor, cluster, Slurm ids, versions), which feeds the code availability
 statement. experiments/steps.py says what each task computes.
 """
@@ -51,7 +56,8 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
         timing.append(("kstar", s.tag))
     nets = [("large", s.tag) for s in graphs.large_specs(quick)]
     nets += [] if quick else [("registry", s.tag) for s in graphs.specs(["PubMed", "Arxiv"])]
-    timing += [("screening", *t) for t in nets] + [("sweep", *t) for t in nets]
+    swept = [t for t in nets if t[0] == "registry" or next(s for s in graphs.LARGE if s.tag == t[1]).sweep]
+    timing += [("screening", *t) for t in nets] + [("sweep", *t) for t in swept]
     timing += [("benchmark", f, str(n)) for f in graphs.FAMILIES for n in sizes or (BENCH_SIZES_QUICK if quick else BENCH_SIZES)]
     os.makedirs(TASKS, exist_ok=True)
     for name, lst in (("compute", compute), ("timing", timing)):
@@ -80,6 +86,48 @@ def _network(src, tag):
         s = next(s for s in graphs.LARGE if s.tag == tag)
         return s.name, graphs.load_large(s)
     return _spec(tag).name, graphs.load(_spec(tag))
+
+
+def outputs(t):
+    """The files that task t writes (results and provenance)."""
+    step, tag = t[0], t[1]
+    key = {"range": lambda: f"{int(t[2]):05d}of{int(t[3]):05d}", "measures": lambda: f"{t[2]}-{int(t[3]):05d}of{int(t[4]):05d}",
+           "benchmark": lambda: f"{int(t[2]):09d}"}.get(step, lambda: None)()
+    tag = t[-1] if step in ("screening", "sweep") else tag
+    base = S.path(step, tag, key)[:-5]
+    return [base + ".json", base + ".npz", os.path.join(S.RESULTS, "_tasks", "-".join(t).replace("/", "_") + ".json")]
+
+
+def forget(task_list, unsolved=False, write=None):
+    """Delete the outputs of the tasks of a list (with unsolved: only of the attainable-range and measures chunks
+    whose integer programs did not all finish), so that workers recompute them; write the forgotten tasks to a list."""
+    gone = []
+    for t in read_list(task_list):
+        files = outputs(t)
+        if not os.path.exists(files[0]):
+            continue
+        if unsolved and not (t[0] in ("range", "measures") and not np.load(files[1])["solved"].all()):
+            continue
+        for f in files:
+            if os.path.exists(f):
+                os.remove(f)
+        gone.append(t)
+    if write:
+        with open(write, "w") as fh:
+            fh.write("".join("\t".join(t) + "\n" for t in gone))
+    return gone
+
+
+def work(task_list, worker, workers, threads, reps, limit, budget, force, stop_after=None):
+    """Run the tasks worker, worker + workers, ... of a list in turn; start none after stop_after hours."""
+    end = time.time() + 3600 * stop_after if stop_after else None
+    tasks = read_list(task_list)
+    for idx in range(worker, len(tasks), workers):
+        if end and time.time() > end:
+            log(f"stopping after {stop_after} h; resubmit to run the rest")
+            break
+        ran = run(task_list, idx, threads, reps, limit, budget, force)
+        log(f"{os.path.basename(task_list)[:-4]} {idx} {' '.join(tasks[idx])}: {'done' if ran else 'already done'}")
 
 
 def _dispatch(t, threads, reps, limit, budget, force):
@@ -165,9 +213,9 @@ def warmup():
 
 
 def download(quick=False):
+    """Fetch the raw files of the networks of Table 4; the first task that loads one parses and caches it."""
     for s in graphs.large_specs(quick):
-        n, E = graphs.load_large(s)
-        print(f"{s.name}: n={n} |E|={len(E)}", flush=True)
+        print(f"{s.name}: {os.path.getsize(graphs.fetch_large(s)) / 1e6:.0f} MB", flush=True)
 
 
 # ------------------------------------------------------------------------------------------------ CLI
@@ -196,7 +244,10 @@ def main():
         p.add_argument("--measures-max-edges", type=int, default=10_000)
         p.add_argument("--sizes", default=None, help="comma-separated sizes of the runtime benchmark")
     p_task.add_argument("--list", required=True)
-    p_task.add_argument("--index", type=int, default=None)
+    p_task.add_argument("--index", type=int, default=None, help="run this one task")
+    p_task.add_argument("--worker", type=int, default=None, help="default: SLURM_ARRAY_TASK_ID")
+    p_task.add_argument("--workers", type=int, default=None, help="default: the size of the Slurm array")
+    p_task.add_argument("--stop-after", type=float, default=None, help="hours after which a worker starts no task")
     for p in (p_task, p_all):
         p.add_argument("--threads", type=int, default=None, help="threads (default: Slurm's cores, else numba's)")
         p.add_argument("--reps", type=int, default=5, help="timing repetitions")
@@ -205,6 +256,10 @@ def main():
         p.add_argument("--range-budget", type=float, default=S.MILP_BUDGET,
                        help="seconds of integer programs per task; edges beyond are left unsolved (default: %(default)s)")
         p.add_argument("--force", action="store_true", help="recompute outputs that exist")
+    p_forget = sub.add_parser("forget")
+    p_forget.add_argument("--list", required=True)
+    p_forget.add_argument("--unsolved", action="store_true", help="only chunks whose integer programs did not all finish")
+    p_forget.add_argument("--write", default=None, help="write the forgotten tasks to this list")
     sub.add_parser("gather"); sub.add_parser("warmup")
     sub.add_parser("download").add_argument("--quick", action="store_true")
     a = ap.parse_args()
@@ -216,12 +271,17 @@ def main():
     if a.cmd in ("task", "all"):
         th = a.threads or int(os.environ.get("SLURM_CPUS_PER_TASK", 0)) or numba.get_num_threads()
         numba.set_num_threads(min(th, numba.config.NUMBA_NUM_THREADS))
-        jobs = [(a.list, a.index if a.index is not None else int(os.environ["SLURM_ARRAY_TASK_ID"]))] if a.cmd == "task" \
-            else [(os.path.join(TASKS, f"{lst}.txt"), i) for lst in ("compute", "timing")
-                  for i in range(len(read_list(os.path.join(TASKS, f"{lst}.txt"))))]
-        for path, idx in jobs:
-            ran = run(path, idx, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
-            log(f"{os.path.basename(path)[:-4]} {idx} {' '.join(read_list(path)[idx])}: {'done' if ran else 'already done'}")
+        if a.cmd == "task" and a.index is not None:
+            ran = run(a.list, a.index, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
+            log(f"{os.path.basename(a.list)[:-4]} {a.index} {' '.join(read_list(a.list)[a.index])}: {'done' if ran else 'already done'}")
+        elif a.cmd == "task":
+            env = os.environ
+            worker = a.worker if a.worker is not None else int(env["SLURM_ARRAY_TASK_ID"])
+            workers = a.workers or int(env.get("SLURM_ARRAY_TASK_COUNT") or int(env.get("SLURM_ARRAY_TASK_MAX", 0)) + 1)
+            work(a.list, worker, workers, th, a.reps, a.milp_time_limit, a.range_budget, a.force, a.stop_after)
+        else:
+            for lst in ("compute", "timing"):
+                work(os.path.join(TASKS, f"{lst}.txt"), 0, 1, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
     if a.cmd in ("gather", "all"):
         keys, rows, figs, _ = gather()
         log(f"gather: {len(keys)} numbers, {len(rows)} tables, {len(figs)} figures -> generated/, figures_paper/")
@@ -229,6 +289,8 @@ def main():
         warmup(); log("warmup: kernels compiled")
     if a.cmd == "download":
         download(a.quick)
+    if a.cmd == "forget":
+        log(f"forget: {len(forget(a.list, a.unsolved, a.write))} tasks" + (f", listed in {a.write}" if a.write else ""))
 
 
 if __name__ == "__main__":

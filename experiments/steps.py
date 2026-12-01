@@ -392,9 +392,7 @@ def kstar(tag, name, n, E, threads, reps, force=False):
 
 # ------------------------------------------------------------------------------- screening (Table 4)
 def screening(tag, name, n, E, threads, reps, force=False):
-    """Lazy measure: Algorithm 1 for {kappa < 0} against full evaluation (times are medians of reps), and the read
-    ratio rho: the lists of N(j) over those of N(i), d_i <= d_j, in total size over the edges (with the lists of i
-    and j), that is, what full evaluation reads beyond the bound over what the bound reads."""
+    """Lazy measure: Algorithm 1 for {kappa < 0} against full evaluation (times are medians of reps)."""
     if done("screening", tag) and not force:
         return load_json("screening", tag)
     g, ge, ip, ix = build(n, E)
@@ -404,11 +402,7 @@ def screening(tag, name, n, E, threads, reps, force=False):
     runs = [screen_then_solve(g, 0, n_jobs=threads) for _ in range(reps)]
     t_tq = float(np.median([r["t_bound"] for r in runs])); t_solve = float(np.median([r["t_solve"] for r in runs]))
     truth = rf["w1_num"] > rf["w1_den"]
-    deg = np.diff(ip)
-    nb = np.bincount(np.repeat(np.arange(n), deg), weights=deg[ix], minlength=n)    # sum of the degrees of N(v)
-    i, j = (np.where(deg[ge[:, 0]] <= deg[ge[:, 1]], ge[:, c], ge[:, 1 - c]) for c in (0, 1))
-    rho = float((nb[j] + deg[i] + deg[j]).sum() / (nb[i] + deg[i] + deg[j]).sum())
-    res = {"name": name, "tag": tag, "n": int(n), "m": int(len(ge)), "dmax": int(deg.max()), "rho": rho,
+    res = {"name": name, "tag": tag, "n": int(n), "m": int(len(ge)), "dmax": int(np.diff(ip).max()),
            "t_full": t_full, "t_tq": t_tq, "t_solve": t_solve, "decided": 100 * float(runs[-1]["decided"].mean()),
            "tq_frac": 100 * t_tq / t_full, "speedup": t_full / (t_tq + t_solve),
            "same_answer": bool(np.array_equal(runs[-1]["below"], truth)), "negative_edges": int(truth.sum())}
