@@ -265,15 +265,20 @@ def build():
     problems += [f"screening {r['name']}: the answer differs from full evaluation" for r in scr if not r["same_answer"]]
     if scr:
         rows["ScreeningRows"] = "\n".join(
-            f"{r['name']} & {fint(r['m'])} & {fint(r['dmax'])} & {fsec(r['t_full'])} & {fsec(r['t_tq'])} & "
+            f"{r['name']} & {fint(r['m'])} & {fint(r['dmax'])} & " + (f"{r['rho']:.2f}" if "rho" in r else "--")
+            + f" & {fsec(r['t_full'])} & {fsec(r['t_tq'])} & "
             f"{f1(r['decided'])} & {f1(r['speedup'])}$\\times$ \\\\" for r in scr)
         sp = [r["speedup"] for r in scr]
         keys.update(MaxEdges=fint(max(r["m"] for r in scr)), TQFracMin=f1(min(r["tq_frac"] for r in scr)),
                     TQFracMax=f1(max(r["tq_frac"] for r in scr)), DecMin=f1(min(r["decided"] for r in scr)),
                     DecMax=f1(max(r["decided"] for r in scr)), STSSpeedMin=f1(min(sp)), STSSpeedMax=f1(max(sp)),
                     STSSpeedMed=f1(float(np.median(sp))))
+        if all("rho" in r for r in scr) and len(scr) > 2:
+            from scipy.stats import spearmanr
+            keys["RhoSpeedCorr"] = f"{spearmanr([r['rho'] for r in scr], sp).statistic:.2f}"
         index.append(f"ScreeningRows, MaxEdges, TQFrac*, Dec*, STSSpeed*: {len(scr)} networks (results/screening); "
-                     "full evaluation and the transport solver use orcut in integer arithmetic; times are medians")
+                     "full evaluation and the transport solver use orcut in integer arithmetic; times are medians; RhoSpeedCorr: "
+                     "Spearman correlation between the read ratio rho and the speedup")
 
     ck, cidx, cprob = compute_keys()
     keys.update(ck); index += cidx; problems += cprob

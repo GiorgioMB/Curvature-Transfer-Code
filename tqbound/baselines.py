@@ -143,11 +143,17 @@ def bm_tlw(indptr, indices, E, nchunks=None):
             "stats": s.astype(np.int64)}
 
 
-def snap(x, den, tol=1e-6):
-    """Integer numerators of values x known to be multiples of 1/den (so that decisions compare integers); raises if not."""
-    y = np.asarray(x, np.float64) * np.asarray(den, np.float64)
+def snap(x, den, tol=1e-10):
+    """Integer numerators of values x known to be multiples of 1/den (so that decisions compare integers). The
+    float64 values may be off by tol in absolute value (at least 1e-6 of a grid step); raises if one is farther from
+    the grid, or if the grid is too fine to tell its points apart at that tolerance."""
+    den = np.asarray(den, np.float64)
+    y = np.asarray(x, np.float64) * den
     r = np.rint(y)
-    bad = np.abs(y - r) > tol
+    slack = np.maximum(1e-6, tol * den)                     # in grid steps
+    if np.any(slack >= 0.25):
+        raise ValueError(f"the grid 1/den is too fine for float64 decisions (den up to {den.max():.3g})")
+    bad = np.abs(y - r) > slack
     if np.any(bad):
-        raise ValueError(f"{int(bad.sum())} values are not on the grid 1/den (max deviation {np.max(np.abs(y - r)):.2e})")
+        raise ValueError(f"{int(bad.sum())} values are not on the grid 1/den (max deviation {np.max(np.abs(y - r)):.2e} steps)")
     return r.astype(np.int64)

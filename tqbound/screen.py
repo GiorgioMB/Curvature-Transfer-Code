@@ -21,14 +21,15 @@ def screen_then_solve(graph, theta=0, n_jobs=None):
     ix = np.ascontiguousarray(np.asarray(graph.indices), np.int64)
     t0 = time.perf_counter()
     out = tq_lazy(ip, ix, ge)
-    t1 = time.perf_counter()
-    L, Wu, Wl = (out[:, c].astype(object) for c in range(3))
-    below = b * (L - Wl) < a * L                             # upper end 1 - Wl/L < theta
-    above = b * (L - Wu) >= a * L                            # lower end 1 - Wu/L >= theta
-    decided = np.asarray(below | above, bool)
-    mask = np.asarray(below, bool).copy()
+    L, Wu, Wl = out[:, 0], out[:, 1], out[:, 2]
+    if max(abs(a), b) * 4 * int(np.abs(out).max(initial=0)) >= 2 ** 63:      # int64 could overflow: Python integers
+        L, Wu, Wl = (x.astype(object) for x in (L, Wu, Wl))
+    below = np.asarray(b * (L - Wl) < a * L, bool)           # upper end 1 - Wl/L < theta
+    above = np.asarray(b * (L - Wu) >= a * L, bool)          # lower end 1 - Wu/L >= theta
+    decided = below | above
+    mask = below.copy()
     und = np.flatnonzero(~decided)
-    t2 = t1
+    t1 = t2 = time.perf_counter()
     if len(und):
         r = orcut.curvature(graph, edges=und, exact_fraction=True, n_jobs=n_jobs)
         t2 = time.perf_counter()
