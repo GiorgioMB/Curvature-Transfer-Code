@@ -207,16 +207,21 @@ def _upper_ends(adj, deg, edges, idx, measure, threads, limit, budget=None):
     return vals, ok
 
 
-def _attainable_range(adj, deg, edges, measure, up_tq, threads, limit, fractions, budget=None):
+def _attainable_range(adj, deg, edges, measure, up_tq, threads, limit, fractions, budget=None, known=None):
     """Lower end, relaxation without free degrees, and upper end of every edge; the integer program runs only
-    where the upper end can differ from the lower end, that is, where both the relaxation and TQ exceed it."""
+    where the upper end can differ from the lower end, that is, where both the relaxation and TQ exceed it, and,
+    given known = (upper ends, solved) of an earlier run, only where that run did not solve it."""
     r = lower_and_relaxed(adj, deg, edges, measure, n_jobs=threads, fractions=fractions)
     lo_s, hi_f = r[0], r[1]
     need = np.flatnonzero((hi_f - lo_s > 1e-12) & (up_tq - lo_s > 1e-12))
-    hi_s = lo_s.copy()
+    hi_s = lo_s.copy(); solved = np.ones(len(edges), bool); n_need = len(need)
+    if known is not None:
+        keep = need[known[1][need]]
+        hi_s[keep] = known[0][keep]
+        need = need[~known[1][need]]
     hi_s[need], ok = _upper_ends(adj, deg, edges, need, measure, threads, limit, budget)
-    solved = np.ones(len(edges), bool); solved[need] = ok
-    return lo_s, hi_s, hi_f, solved, (r[2] if fractions else None), len(need)
+    solved[need] = ok
+    return lo_s, hi_s, hi_f, solved, (r[2] if fractions else None), n_need
 
 
 def _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved, tol=1e-9):
@@ -226,10 +231,20 @@ def _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved, tol=1e-9):
                        | (hi_s > up + tol))[solved]))
 
 
-def range_chunk(spec, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False):
-    """The attainable range of Theorem 5.2 for the non-lazy measure on chunk c of K of the edges of a graph."""
+def _earlier(step, tag, key, resolve):
+    """With resolve, the (upper ends, solved) of the existing chunk if some of its integer programs did not finish."""
+    if not resolve or not done(step, tag, key):
+        return None
+    z = np.load(path(step, tag, key)[:-5] + ".npz")
+    return None if z["solved"].all() else (z["hi_s"], z["solved"])
+
+
+def range_chunk(spec, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False, resolve=False):
+    """The attainable range of Theorem 5.2 for the non-lazy measure on chunk c of K of the edges of a graph; with
+    resolve, only the integer programs that the existing chunk did not finish are run again."""
     key = f"{c:05d}of{K:05d}"
-    if done("range", spec.tag, key) and not force:
+    known = _earlier("range", spec.tag, key, resolve)
+    if done("range", spec.tag, key) and not force and known is None:
         return False
     n, E = graphs.load(spec)
     g, ge, ip, ix = build(n, E)
@@ -242,7 +257,8 @@ def range_chunk(spec, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, 
     lo, up = o[:, 0], o[:, 1]
     lo_n, up_n = snap(lo, D), snap(up, D)
     edges = [(int(u), int(v)) for u, v in sub]
-    lo_s, hi_s, hi_f, solved, lo_frac, nmilp = _attainable_range(adj, deg, edges, 0.0, up, threads, time_limit, True, budget)
+    lo_s, hi_s, hi_f, solved, lo_frac, nmilp = _attainable_range(adj, deg, edges, 0.0, up, threads, time_limit, True,
+                                                                 budget, known)
     hi_n = np.zeros(len(idx), np.int64)
     hi_n[solved] = snap(hi_s[solved], D[solved])
     settled_tq = (lo_n >= 0) | (up_n < 0)
@@ -288,10 +304,12 @@ MEASURES = (("lazy", "lazy", (0, 0.0, 0)), ("half", "wj", (2, 0.0, 0)), ("degree
 # name, measure of attainable_range, mode of tq_general; "half" is computed at the idleness w_j of each edge
 
 
-def measures_chunk(spec, name, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False):
-    """TQ and the attainable range for one measure on chunk c of K of the edges of a graph."""
+def measures_chunk(spec, name, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False, resolve=False):
+    """TQ and the attainable range for one measure on chunk c of K of the edges of a graph; with resolve, only the
+    integer programs that the existing chunk did not finish are run again."""
     key = f"{name}-{c:05d}of{K:05d}"
-    if done("measures", spec.tag, key) and not force:
+    known = _earlier("measures", spec.tag, key, resolve)
+    if done("measures", spec.tag, key) and not force and known is None:
         return False
     fr_measure, mode = {m[0]: (m[1], m[2]) for m in MEASURES}[name]
     n, E = graphs.load(spec)
@@ -307,8 +325,11 @@ def measures_chunk(spec, name, c, K, threads, time_limit=MILP_LIMIT, budget=MILP
     o = tq(ip, ix, sub, mode, threads)
     lo, up = o[:, 0], o[:, 1]
     edges = [(int(u), int(v)) for u, v in sub]
-    lo_s, hi_s, hi_f, solved, _, _ = _attainable_range(adj, deg, edges, fr_measure, up, threads, time_limit, False, budget)
     a_ = np.minimum(deg[sub[:, 0]], deg[sub[:, 1]]); b_ = np.maximum(deg[sub[:, 0]], deg[sub[:, 1]])
+    if known is not None and name == "half":        # stored rescaled by Corollary 5.4; solved at idleness w_j
+        known = (known[0] / (0.5 / (1.0 - 1.0 / (b_ + 1.0))), known[1])
+    lo_s, hi_s, hi_f, solved, _, _ = _attainable_range(adj, deg, edges, fr_measure, up, threads, time_limit, False,
+                                                       budget, known)
     D = grid(name, a_, b_)
     if D is not None:                   # decisions in integers on the grid of the measure
         settled_tq = (snap(lo, D) >= 0) | (snap(up, D) < 0)

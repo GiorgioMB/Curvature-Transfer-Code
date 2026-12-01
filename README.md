@@ -68,6 +68,19 @@ python main.py forget --list tasks/compute.txt --unsolved
 slurm/submit.sh
 ```
 
+To give the integer programs that did not finish more time without recomputing the rest of their chunks, list
+those chunks (`--only` restricts the list to some graphs) and rerun them with `--resolve` and longer limits, one
+chunk per job:
+
+```bash
+python main.py unsolved --write tasks/resolve.txt
+sbatch --array=0-$(( $(wc -l < tasks/resolve.txt) - 1 )) --time=24:00:00 slurm/compute.sbatch \
+    --list tasks/resolve.txt --batches tasks/resolve-long.txt --resolve --milp-time-limit 21600 --range-budget 72000
+```
+
+A rerun records its own provenance, and the captions give the longest time per program that each graph's chunks
+had.
+
 When the gather has run, `python main.py check --paper path/to/manuscript.tex` reports every task without output,
 every problem that the gather found, a `generated/numbers.tex` older than the results, and every number, table or
 figure that the manuscript reads and the results do not give; it exits with status 1 if any of these fails.

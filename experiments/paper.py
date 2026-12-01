@@ -66,6 +66,23 @@ def _months(starts):
     return fa if fa == fb else f"{a.strftime('%B')}--{fb}" if a.year == b.year else f"{fa}--{fb}"
 
 
+def _limits():
+    """The longest time per integer program (seconds) with which the chunks of each step and graph ran."""
+    out = {}
+    for p in glob.glob(os.path.join(RESULTS, "_tasks", "*.json")):
+        with open(p) as fh:
+            r = json.load(fh)
+        t = r["task"]
+        if t[0] in ("range", "measures"):
+            k = tuple(t[:2]) if t[0] == "range" else tuple(t[:3])
+            out[k] = max(out.get(k, 0.0), r.get("milp_time_limit", MILP_LIMIT))
+    return out
+
+
+def _dur(sec):
+    return f"{sec / 60:g} minutes" if sec < 7200 else f"{sec / 3600:g} hours"
+
+
 def compute_keys():
     """The keys of the code availability statement, from the provenance of every task (results/_tasks)."""
     recs = []
@@ -78,7 +95,7 @@ def compute_keys():
     core_h = sum(r["wall"] * r["cores"] for r in recs) / 3600
     mem = max(r["maxrss_gb"] for r in recs)
     clusters = sorted({r["cluster"] for r in recs if r["cluster"]})
-    keys.update(NumTasks=fint(len(recs)), CoreHours=fint(round(core_h)) if core_h >= 100 else f"{core_h:.1f}",
+    keys.update(NumTasks=fint(sum(not r.get("resolve") for r in recs)), CoreHours=fint(round(core_h)) if core_h >= 100 else f"{core_h:.1f}",
                 MaxTaskHours=f"{max(r['wall'] for r in recs) / 3600:.1f}",
                 PeakMemGB=f"{mem:.1f}" if mem < 10 else f"{mem:.0f}",
                 ClusterName=_join([c.capitalize() for c in clusters]) if clusters else "a single machine",
@@ -160,16 +177,20 @@ def build():
     cap = plan_.get("range_max_edges") or float("inf")
     above = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] > cap]
     absent = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] <= cap]
-    unsolved = [prose[r["tag"]] for r in tight if r["tag"] in rng and not rng[r["tag"]]["complete"]]
+    lim, unsolved = _limits(), {}
+    for r in tight:                                  # grouped by the longest time each graph's programs had
+        if r["tag"] in rng and not rng[r["tag"]]["complete"]:
+            unsolved.setdefault(_dur(lim.get(("range", r["tag"]), MILP_LIMIT)), []).append(prose[r["tag"]])
     clauses = ([f"on {_join(above)}, with more than {fint(cap)} edges, they were not run"] if above else []) \
-        + ([f"on {_join(unsolved)} some did not finish within {MILP_LIMIT / 60:g} minutes"] if unsolved else []) \
+        + [f"on {_join(g)} some did not finish within {d}" for d, g in unsolved.items()] \
         + ([f"on {_join(absent)} they have not been run"] if absent else [])
     keys["RangeMissing"] = (" The attainable range is missing where its integer programs were not all solved: "
                             + "; ".join(clauses) + ".") if clauses else ""             # a sentence, or nothing
     if plan_.get("measures_max_edges"):
         keys["MeasMaxEdges"] = fint(plan_["measures_max_edges"])
     index.append("RangeMissing: why Table 2 lacks the attainable range of some graphs (the plan's range_max_edges, and "
-                 "the time limit MILP_LIMIT of experiments/steps.py); MeasMaxEdges: the plan's measures_max_edges")
+                 "the longest time per integer program in the provenance, else MILP_LIMIT of experiments/steps.py); "
+                 "MeasMaxEdges: the plan's measures_max_edges")
 
     # ---- Table 3: the most curved edges (non-lazy measure, the graphs of Table 2), with the ranking of BF
     rec = [r for r in tight if "recovery" in r]      # results from before this experiment lack it
@@ -238,10 +259,15 @@ def build():
                 sg.append(max(o["range_sign"] - o["tq_sign"] for o in ok))
         keys.update(MeasGapLo=f3(max(gl)), MeasGapHi=f3(max(gh)), MeasSignGap=f1(max(sg)))
         label = {"lazy": "the lazy measure", "half": "idleness~$1/2$", "degree": "the degree-biased walk"}
-        miss = [f"for {label[nm]} on {_join([prose[m['tag']] for m in meas if not m[nm]['complete']])}"
-                for nm in ("lazy", "half", "degree") if any(not m[nm]["complete"] for m in meas)]
-        keys["MeasMissing"] = (" The attainable range is missing " + "; ".join(miss) + ", where some integer programs "
-                               f"did not finish within {MILP_LIMIT / 60:g} minutes.") if miss else ""
+        lim, miss = _limits(), []
+        for nm in ("lazy", "half", "degree"):
+            by = {}
+            for m in meas:
+                if not m[nm]["complete"]:
+                    by.setdefault(_dur(lim.get(("measures", m["tag"], nm), MILP_LIMIT)), []).append(prose[m["tag"]])
+            miss += [f"for {label[nm]} on {_join(g)} some did not finish within {d}" for d, g in by.items()]
+        keys["MeasMissing"] = (" The attainable range is missing where its integer programs were not all solved: "
+                               + "; ".join(miss) + ".") if miss else ""
 
         def mcell(mr, name, what):
             o, fmt = mr[name], (f1 if what == "sign" else fw)

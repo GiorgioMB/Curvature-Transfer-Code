@@ -173,14 +173,28 @@ def batches(task_list, minutes=30.0):
     return len(short), len(todo) - sum(len(b[1]) for b in short)
 
 
-def run_batch(task_list, batch_file, line, threads, reps, limit, budget, force):
+def run_batch(task_list, batch_file, line, threads, reps, limit, budget, force, resolve=False):
     """Run in turn the tasks of one line of a batch file."""
     with open(batch_file) as fh:
         idx = [int(x) for x in fh.read().splitlines()[line].split()]
     tasks = read_list(task_list)
     for i in idx:
-        ran = run(task_list, i, threads, reps, limit, budget, force)
+        ran = run(task_list, i, threads, reps, limit, budget, force, resolve)
         log(f"{os.path.basename(task_list)[:-4]} {i} {' '.join(tasks[i])}: {'done' if ran else 'already done'}")
+
+
+def unsolved(write, only=None):
+    """List the chunks of tasks/compute.txt (of the graphs ``only``, tags or names) whose integer programs did not
+    all finish, in ``write``, with a batch file of one chunk per line next to it (<write>-long.txt)."""
+    tags = {s.tag for s in graphs.specs(only)} if only else None
+    tasks = [t for t in read_list(os.path.join(TASKS, "compute.txt"))
+             if t[0] in ("range", "measures") and (tags is None or t[1] in tags)]
+    out = [t for t in tasks if os.path.exists(outputs(t)[1]) and not np.load(outputs(t)[1])["solved"].all()]
+    with open(write, "w") as fh:
+        fh.write("".join("\t".join(t) + "\n" for t in out))
+    with open(write[:-4] + "-long.txt", "w") as fh:
+        fh.write("".join(f"{i}\n" for i in range(len(out))))
+    return len(out)
 
 
 def check(paper_tex=None):
@@ -240,13 +254,13 @@ def check(paper_tex=None):
     return len(fails)
 
 
-def _dispatch(t, threads, reps, limit, budget, force):
+def _dispatch(t, threads, reps, limit, budget, force, resolve=False):
     """Run task t; returns True if it ran (False if its output existed)."""
     step = t[0]
     if step == "range":
-        return S.range_chunk(_spec(t[1]), int(t[2]), int(t[3]), threads, limit, budget, force)
+        return S.range_chunk(_spec(t[1]), int(t[2]), int(t[3]), threads, limit, budget, force, resolve)
     if step == "measures":
-        return S.measures_chunk(_spec(t[1]), t[2], int(t[3]), int(t[4]), threads, limit, budget, force)
+        return S.measures_chunk(_spec(t[1]), t[2], int(t[3]), int(t[4]), threads, limit, budget, force, resolve)
     if step == "benchmark":
         return S.benchmark_point(t[1], int(t[2]), threads, reps, force)
     if step not in ("tightness", "kstar", "screening", "sweep"):
@@ -272,21 +286,23 @@ def _cpu_model():
         return platform.processor() or platform.machine()
 
 
-def run(task_list, index, threads, reps=5, limit=S.MILP_LIMIT, budget=S.MILP_BUDGET, force=False):
-    """Run one task of a list and record its provenance; returns True if it ran."""
+def run(task_list, index, threads, reps=5, limit=S.MILP_LIMIT, budget=S.MILP_BUDGET, force=False, resolve=False):
+    """Run one task of a list and record its provenance (a rerun of unsolved integer programs, with resolve, in a
+    record of its own); returns True if it ran."""
     import orcut
     import scipy
     t = read_list(task_list)[index]
     os.makedirs(os.path.join(S.RESULTS, "_tasks"), exist_ok=True)
     open(_marker(t), "w").close()                            # left behind if the task does not finish
     t0 = time.time(); r0 = resource.getrusage(resource.RUSAGE_SELF)
-    ran = _dispatch(t, threads, reps, limit, budget, force)
+    ran = _dispatch(t, threads, reps, limit, budget, force, resolve)
     t1 = time.time(); r1 = resource.getrusage(resource.RUSAGE_SELF); rc = resource.getrusage(resource.RUSAGE_CHILDREN)
     if ran:
         rec = {"task": t, "list": os.path.basename(task_list), "start": t0, "end": t1, "wall": t1 - t0,
                "cpu": (r1.ru_utime - r0.ru_utime) + (r1.ru_stime - r0.ru_stime) + rc.ru_utime + rc.ru_stime,
                "cores": int(os.environ.get("SLURM_CPUS_PER_TASK") or os.environ.get("SLURM_CPUS_ON_NODE") or threads),
-               "threads": int(threads), "reps": int(reps),
+               "threads": int(threads), "reps": int(reps), "resolve": bool(resolve),
+               "milp_time_limit": float(limit), "range_budget": float(budget),
                "maxrss_gb": max(r1.ru_maxrss, rc.ru_maxrss) / 1e6,          # Linux: kilobytes
                "host": socket.gethostname(), "cpu_model": _cpu_model(), "cluster": os.environ.get("SLURM_CLUSTER_NAME", ""),
                "slurm": {k: os.environ.get(k, "") for k in ("SLURM_JOB_ID", "SLURM_ARRAY_JOB_ID", "SLURM_ARRAY_TASK_ID",
@@ -294,7 +310,8 @@ def run(task_list, index, threads, reps=5, limit=S.MILP_LIMIT, budget=S.MILP_BUD
                "versions": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__,
                             "numba": numba.__version__, "orcut": orcut.__version__}}
         os.makedirs(os.path.join(S.RESULTS, "_tasks"), exist_ok=True)
-        with open(os.path.join(S.RESULTS, "_tasks", "-".join(t).replace("/", "_") + ".json"), "w") as fh:
+        name = "-".join(t).replace("/", "_") + (f"-resolve-{int(t0)}" if resolve else "")
+        with open(os.path.join(S.RESULTS, "_tasks", name + ".json"), "w") as fh:
             json.dump(rec, fh, indent=1)
     os.remove(_marker(t))
     return ran
@@ -359,6 +376,8 @@ def main():
     p_task.add_argument("--index", type=int, default=None, help="run this one task")
     p_task.add_argument("--batches", default=None, help="a batch file of python main.py batches")
     p_task.add_argument("--batch", type=int, default=None, help="its line (default: SLURM_ARRAY_TASK_ID)")
+    p_task.add_argument("--resolve", action="store_true",
+                        help="rerun only the integer programs that an existing chunk did not finish")
     for p in (p_task, p_all):
         p.add_argument("--threads", type=int, default=None, help="threads (default: Slurm's cores, else numba's)")
         p.add_argument("--reps", type=int, default=5, help="timing repetitions")
@@ -372,6 +391,9 @@ def main():
     p_forget.add_argument("--unsolved", action="store_true", help="only chunks whose integer programs did not all finish")
     p_forget.add_argument("--write", default=None, help="write the forgotten tasks to this list")
     sub.add_parser("batches").add_argument("--minutes", type=float, default=30.0, help="work per short batch")
+    p_uns = sub.add_parser("unsolved")
+    p_uns.add_argument("--write", required=True, help="the list of chunks with unsolved integer programs")
+    p_uns.add_argument("--only", default=None, help="comma-separated graph names or tags")
     sub.add_parser("check").add_argument("--paper", default=None, help="the manuscript, to check the keys it reads")
     sub.add_parser("gather"); sub.add_parser("warmup")
     sub.add_parser("download").add_argument("--quick", action="store_true")
@@ -391,7 +413,7 @@ def main():
             if not a.batches:
                 ap.error("task needs --index or --batches")
             line = a.batch if a.batch is not None else int(os.environ["SLURM_ARRAY_TASK_ID"])
-            run_batch(a.list, a.batches, line, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
+            run_batch(a.list, a.batches, line, th, a.reps, a.milp_time_limit, a.range_budget, a.force, a.resolve)
         else:
             for lst in ("compute", "timing"):
                 path = os.path.join(TASKS, f"{lst}.txt")
@@ -408,6 +430,8 @@ def main():
         for lst in ("compute", "timing"):
             ns, nl = batches(os.path.join(TASKS, f"{lst}.txt"), a.minutes)
             log(f"batches: {lst}, {ns} short (tasks/{lst}-short.txt) and {nl} long (tasks/{lst}-long.txt)")
+    if a.cmd == "unsolved":
+        log(f"unsolved: {unsolved(a.write, split_names(a.only) if a.only else None)} chunks, listed in {a.write}")
     if a.cmd == "check":
         raise SystemExit(1 if check(a.paper) else 0)
     if a.cmd == "forget":
