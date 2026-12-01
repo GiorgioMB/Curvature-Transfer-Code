@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.14"
 
 [[package]]
@@ -56,18 +56,18 @@ wheels = [
 
 [[package]]
 name = "faster-or-curvature"
-version = "1.3.1"
+version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numba" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/41/f9/437f76b62506291ff30849a660e937a06ba5acd6d4872f6c84a50be6b786/faster_or_curvature-1.3.1.tar.gz", hash = "sha256:3bc035a1815efc36ec4f19f48831a98951272f62b424833324f379f887bcd31b", size = 92681, upload-time = "2026-11-24T01:24:03.597Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/88/b9/c74fe632aada9a9ca80efb87600e89235e6823a2a4a6335e6bb33e76a086/faster_or_curvature-1.4.0.tar.gz", hash = "sha256:a087ef829244f473f244e52dd7da96936bcd65f1bf5d2268c495a445275ee8cb", size = 94500, upload-time = "2026-12-01T09:21:29.737Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/df/7e/f18876290b4a96d40464097553167b077bcd9d1c7bbfab56ecebf4e821e6/faster_or_curvature-1.3.1-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:3913c7e9067085395240e95d087f6dec90dc742793b6f4163d754af61272795d", size = 883031, upload-time = "2026-11-24T01:23:58.913Z" },
-    { url = "https://files.pythonhosted.org/packages/d9/a0/9b2b649f47210122efc4bfdbdc2c50f20aaea595e41957703b84348fa0a7/faster_or_curvature-1.3.1-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:2030a6d62ce9ed58bfaf8a5fc9d2b6aa5009c486cc86ececc6bc04d8aa900151", size = 494727, upload-time = "2026-11-24T01:24:00.193Z" },
-    { url = "https://files.pythonhosted.org/packages/86/ed/4c88b62a8e70655edd0ed84ced2434356767259b02a9e349e9bce861a4ae/faster_or_curvature-1.3.1-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:aa63e56a93d1b7bc96e2f40eff7ee65e965bed18afe21da4c1288e2b0031de25", size = 513401, upload-time = "2026-11-24T01:24:01.418Z" },
-    { url = "https://files.pythonhosted.org/packages/b3/fa/5feed27bcc6c25df080235ce09846708a51da85f85fba8c7a0a94f908eaa/faster_or_curvature-1.3.1-cp310-abi3-win_amd64.whl", hash = "sha256:ea82984378efebdda5d1edf332bc263a8c60ac311c5bc09ebb7ba0fb2119404a", size = 404815, upload-time = "2026-11-24T01:24:02.566Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/4d/5efce888b0ae00d42edb3dc66e8d6a14059982b07addb0417ca1a1c2b63f/faster_or_curvature-1.4.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:fe3e76bf8e4e397193c419d271e00aa1f2ff9318ad7460fa4c708cfb15211540", size = 945152, upload-time = "2026-12-01T09:21:23.723Z" },
+    { url = "https://files.pythonhosted.org/packages/38/1b/ed8d0c380d07c8ed95efb42e26c232a04188cd9c01e71935d8197ff9c6fd/faster_or_curvature-1.4.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:d8926e63d46fbc102ff07a857636151c35da8d2f62cb2039476db3c648b2fc9a", size = 520711, upload-time = "2026-12-01T09:21:25.16Z" },
+    { url = "https://files.pythonhosted.org/packages/60/02/d315fb55bde49561776c565d648d0310b41f3c5a6933edb7b4971ccd8542/faster_or_curvature-1.4.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:cc105ef2a3aac45423dabcef04938e165708fe5b90b9e8b616c901253ed094bd", size = 545410, upload-time = "2026-12-01T09:21:26.552Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/a6/670a1c8d94e50311942ebd25d57050e6d086b3c08a54a8e58a8f25c025a1/faster_or_curvature-1.4.0-cp310-abi3-win_amd64.whl", hash = "sha256:728cecf3bc9715d804fb8cb1acc05f8e2efebea7d6faae9734bc15910843471d", size = 438460, upload-time = "2026-12-01T09:21:27.998Z" },
 ]
 
 [[package]]
@@ -488,7 +488,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "faster-or-curvature", specifier = "==1.3.1" },
+    { name = "faster-or-curvature", specifier = "==1.4.0" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = "==6.168.0" },
     { name = "matplotlib", marker = "extra == 'experiments'", specifier = "==3.11.2" },
     { name = "networkx", marker = "extra == 'experiments'", specifier = "==3.7" },
