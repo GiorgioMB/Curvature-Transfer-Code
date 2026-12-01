@@ -1,4 +1,4 @@
-"""The full range of Theorem 5.2: the minimum and the maximum of kappa_mu(i, j) over all graphs consistent with
+"""The attainable range of Theorem 5.2: the minimum and the maximum of kappa_mu(i, j) over all graphs consistent with
 the local data of (i, j).
 
   lower end   1 - W1(mu_i, mu_j) with dist_∅, the distances of the graph of listed edges (every pair of
@@ -251,7 +251,7 @@ def chunks_by_size(adj, deg, edges, cap=2_000_000):
 
 
 def lower_and_relaxed(adj, deg, edges, measure, n_jobs=None, fractions=False):
-    """(lower end, relaxation of the upper end) of the full range of every edge, by orcut on the graphs of
+    """(lower end, relaxation of the upper end) of the attainable range of every edge, by orcut on the graphs of
     listed edges and on their relaxations without free degrees, batched as disjoint unions (one batch per
     idleness value). With ``fractions`` (lazy or rational idleness), also W1 of both as integer fractions:
     (lo, hi, lo_frac, hi_frac), each an (m, 2) object array of (numerator, denominator)."""

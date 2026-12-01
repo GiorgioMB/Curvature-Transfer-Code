@@ -34,6 +34,11 @@ def f3(x):
     return f"{x:.3f}"
 
 
+def fw(x):
+    """A mean width: 0 if every edge has width 0, and <0.001 if it is positive but rounds to 0.000."""
+    return "0" if x == 0 else "<0.001" if x < 0.0005 else f"{x:.3f}"
+
+
 def fint(x):
     return f"{int(x):,}"
 
@@ -102,7 +107,7 @@ def build():
     order = {s.tag: t for t, s in enumerate(graphs.REGISTRY)}
     prose = {s.tag: (s.prose or s.name) for s in graphs.REGISTRY}
 
-    # ---- Table 2: tightness and the full range (non-lazy measure)
+    # ---- Table 2: tightness and the attainable range (non-lazy measure), and the sign errors of BF
     tight = sorted(_all("tightness"), key=lambda r: order.get(r["tag"], 999))
     rng = {r["tag"]: r for r in _all("range")}
     problems += [f"tightness {r['name']}: violations {r['violations']}" for r in tight if any(r["violations"].values())]
@@ -110,9 +115,10 @@ def build():
     lines = []
     for r in tight:
         fr = rng.get(r["tag"])
-        tail = f"{f1(fr['range_sign'])} & {f3(fr['range_width'])}" if fr and fr["complete"] else "-- & --"
-        cells = " & ".join(f"{f1(r[b + '_sign'])} & {f3(r[b + '_width'])}" for b in ("bm", "tlw", "tq"))
-        lines.append(f"{prose[r['tag']]} & {fint(r['m'])} & {cells} & {tail} \\\\")
+        tail = f"{f1(fr['range_sign'])} & {fw(fr['range_width'])}" if fr and fr["complete"] else "-- & --"
+        cells = " & ".join(f"{f1(r[b + '_sign'])} & {fw(r[b + '_width'])}" for b in ("bm", "tlw", "tq"))
+        bfw = f1(r["bf_wrong"]) if "bf_wrong" in r else "--"
+        lines.append(f"{prose[r['tag']]} & {fint(r['m'])} & {bfw} & {cells} & {tail} \\\\")
     rows["TightnessRows"] = "\n".join(lines)
     if tight:
         keys.update(NumSynthetic=str(sum(r["group"] == "random" for r in tight)),
@@ -120,37 +126,80 @@ def build():
         for k, b in (("TQ", "tq"), ("BM", "bm"), ("TLW", "tlw")):
             keys[f"{k}SignMin"] = f1(min(r[f"{b}_sign"] for r in tight))
             keys[f"{k}SignMax"] = f1(max(r[f"{b}_sign"] for r in tight))
-        index.append("NumSynthetic, NumReal, NumGraphs, TQSign*, BMSign*, TLWSign*: results/tightness, the non-lazy "
-                     "measure on the graphs of Table 2; sign = share of edges whose sign the interval settles, "
-                     "decided in integers on the grid 1/(d_i d_j)")
+        bfs = [r for r in tight if "bf_errors" in r]
+        if bfs:
+            neg = sum(r["bf_errors"]["bf_negative"] for r in bfs); nonneg = sum(r["bf_errors"]["bf_nonnegative"] for r in bfs)
+            keys.update(BFWrongMin=f1(min(r["bf_wrong"] for r in bfs)), BFWrongMax=f1(max(r["bf_wrong"] for r in bfs)),
+                        BFErrCount=fint(neg + nonneg), BFErrNonneg=fint(nonneg))
+        index.append("NumSynthetic, NumReal, NumGraphs, TQSign*, BMSign*, TLWSign*, BFWrong*: results/tightness, the "
+                     "non-lazy measure on the graphs of Table 2; sign = share of edges whose sign the interval settles, "
+                     "decided in integers on the grid 1/(d_i d_j); BFWrong = share of edges on which BF < 0 and "
+                     "kappa < 0 disagree; BFErrCount = number of such edges, BFErrNonneg = those with BF >= 0 > kappa")
     comp = [rng[r["tag"]] for r in tight if r["tag"] in rng and rng[r["tag"]]["complete"]]
     if comp:
         keys.update(GapLoMean=f3(np.mean([c["gap_lo"] for c in comp])), GapHiMean=f3(np.mean([c["gap_hi"] for c in comp])),
                     SignGapMax=f1(max(c["range_sign"] - c["tq_sign"] for c in comp)))
-        index.append(f"GapLoMean, GapHiMean: non-lazy measure; mean over the {len(comp)} graphs with a complete full "
-                     "range of the per-graph mean gap between TQ and the ends of the full range; SignGapMax: largest "
-                     "difference of settled signs, in percentage points (results/range)")
+        index.append(f"GapLoMean, GapHiMean: non-lazy measure; mean over the {len(comp)} graphs with a complete "
+                     "attainable range of the per-graph mean gap between TQ and its ends; SignGapMax: largest difference "
+                     "of settled signs, in percentage points (results/range)")
+    from .steps import MILP_LIMIT
+    try:
+        with open(os.path.join(ROOT, "tasks", "plan.json")) as fh:
+            plan_ = json.load(fh)
+    except OSError:
+        plan_ = {}
+    cap = plan_.get("range_max_edges") or float("inf")
+    above = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] > cap]
+    absent = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] <= cap]
+    unsolved = [prose[r["tag"]] for r in tight if r["tag"] in rng and not rng[r["tag"]]["complete"]]
+    clauses = ([f"on {_join(above)}, with more than {fint(cap)} edges, we did not run its integer programs"] if above else []) \
+        + ([f"on {_join(unsolved)} some did not finish within {MILP_LIMIT / 60:g} minutes"] if unsolved else []) \
+        + ([f"on {_join(absent)} they have not been run"] if absent else [])
+    if clauses:
+        keys["RangeMissing"] = "; ".join(clauses)
+    if plan_.get("measures_max_edges"):
+        keys["MeasMaxEdges"] = fint(plan_["measures_max_edges"])
+    index.append("RangeMissing: why Table 2 lacks the attainable range of some graphs (the plan's range_max_edges, and "
+                 "the time limit MILP_LIMIT of experiments/steps.py); MeasMaxEdges: the plan's measures_max_edges")
 
-    # ---- Table 3: the most curved edges (non-lazy measure, the graphs of Table 2)
+    # ---- Table 3: the most curved edges (non-lazy measure, the graphs of Table 2), with the ranking of BF
     rec = [r for r in tight if "recovery" in r]      # results from before this experiment lack it
     if rec:
-        def mean(b, q, side, what):
-            return float(np.mean([r["recovery"][b][q][side][what] for r in rec]))
-        lines = [f"{label} {q}\\% & " + " & ".join(f"{f1(mean(b, q, side, 'decided'))} & {f1(mean(b, q, side, 'ranked'))}"
-                                                  for b in ("bm", "tlw", "tq")) + " \\\\"
-                 for side, label in (("bottom", "Most negative"), ("top", "Most positive")) for q in ("1", "5", "10")]
-        rows["RecoveryRows"] = "\n".join(lines)
         qs = ("1", "5", "10")
+        cases = [(side, label, q) for side, label in (("bottom", "Most negative"), ("top", "Most positive")) for q in qs]
+
+        def mean(b, q, side, what):                  # None if some graph lacks it (results of an older commit)
+            v = [r["recovery"][b][q][side][what] for r in rec if b in r["recovery"] and what in r["recovery"][b][q][side]]
+            return float(np.mean(v)) if len(v) == len(rec) else None
+
+        def cell(x):
+            return f1(x) if x is not None else "--"
+        rows["RecoveryRows"] = "\n".join(
+            f"{label} {q}\\% & {cell(mean('bf', q, side, 'ranked'))} & " + " & ".join(
+                f"{cell(mean(b, q, side, 'decided'))} & {cell(mean(b, q, side, 'ranked'))}" for b in ("bm", "tlw", "tq"))
+            + " \\\\" for side, label, q in cases)
+        wins = sum(mean("tq", q, side, "ranked") >= max(x for x in (mean(b, q, side, "ranked") for b in ("bm", "tlw", "bf"))
+                                                       if x is not None) for side, _, q in cases)
         keys.update(RecTopTQMin=f1(min(mean("tq", q, "top", "decided") for q in qs)),
                     RecTopBaseMax=f1(max(mean(b, q, "top", "decided") for b in ("bm", "tlw") for q in qs)),
                     RecBotTQMax=f1(max(mean("tq", q, "bottom", "decided") for q in qs)),
-                    RecRankWins=str(sum(mean("tq", q, side, "ranked") >= max(mean("bm", q, side, "ranked"),
-                                                                             mean("tlw", q, side, "ranked"))
-                                        for side in ("bottom", "top") for q in qs)))
-        index.append(f"RecoveryRows, RecTopTQMin, RecTopBaseMax, RecBotTQMax, RecRankWins: the q% most negatively and "
-                     f"most positively curved edges (non-lazy measure), mean over the {len(rec)} graphs of Table 2 "
-                     "of the share each bound decides given the threshold, and of the share recovered by ranking on "
-                     "the midpoint of the interval (results/tightness)")
+                    RecRankRows="all six rows" if wins == len(cases) else f"{wins} of the six rows")
+        alls = [mean("tq", q, side, "all_decided") for side, _, q in cases]
+        if None not in alls:
+            keys.update(RecAllTQMin=f1(min(alls)), RecAllTQMax=f1(max(alls)))
+        bw = [mean("tq", q, "bottom", "width") for q in qs]
+        if None not in bw:
+            keys.update(RecBotWidthMin=f3(min(bw)), RecBotWidthMax=f3(max(bw)),
+                        TQWidthMean=f3(float(np.mean([r["tq_width"] for r in rec]))))
+        base = [prose[r["tag"]] for r in rec if any(r["recovery"][b][q]["bottom"]["decided"] > 0 for b in ("bm", "tlw") for q in qs)]
+        keys["RecBotBaseGraphs"] = _join(base) if base else "no graph"
+        index.append(f"RecoveryRows, RecTopTQMin, RecTopBaseMax, RecBotTQMax, RecRankRows, RecAllTQ*, RecBotBaseGraphs: "
+                     f"the q% most negatively and most positively curved edges (non-lazy measure), mean over the "
+                     f"{len(rec)} graphs of Table 2 of the share each bound decides given the threshold, of the share "
+                     f"recovered by ranking on the midpoint of the interval (BF: on BF), and of the share of all edges "
+                     f"decided at that threshold; RecBotWidth*: the mean width of TQ on the most negative q% (TQWidthMean: "
+                     f"on all edges); RecBotBaseGraphs: the graphs on which BM or TLW decide any of the most negative "
+                     f"edges (results/tightness)")
 
     # ---- Figure 5: every threshold (Algorithm 1, non-lazy measure)
     sw = _all("sweep")
@@ -166,8 +215,8 @@ def build():
                      f"between the 1% and 99% quantiles of kappa), SweepTQSpeedMin (smallest measured speedup): "
                      f"results/sweep, {len(sw)} networks")
 
-    # ---- the other measures (the sentence after Table 2)
-    meas = _all("measures")
+    # ---- the other measures (after Table 2; Tables 6 and 7)
+    meas = sorted(_all("measures"), key=lambda r: order.get(r["tag"], 999))
     if meas:
         gl, gh, sg = [], [], []
         for name in ("lazy", "half", "degree"):
@@ -178,19 +227,28 @@ def build():
                 gl.append(np.mean([o["gap_lo"] for o in ok])); gh.append(np.mean([o["gap_hi"] for o in ok]))
                 sg.append(max(o["range_sign"] - o["tq_sign"] for o in ok))
         keys.update(MeasGapLo=f3(max(gl)), MeasGapHi=f3(max(gh)), MeasSignGap=f1(max(sg)))
-        index.append(f"MeasGapLo, MeasGapHi, MeasSignGap: largest over the lazy measure, idleness 1/2 (computed at "
-                     f"w_j and rescaled by Corollary 5.4) and the degree-biased walk of the mean gaps and of the sign "
-                     f"difference, on {len(meas)} graphs (results/measures)")
 
-    # ---- the full range as a stage of Algorithm 1 (the paragraph after Theorem 5.2)
+        def mcell(mr, name, what):
+            o, fmt = mr[name], (f1 if what == "sign" else fw)
+            return f"{fmt(o['tq_' + what])} & " + (fmt(o["range_" + what]) if o["complete"] else "--")
+        for what, key in (("sign", "MeasuresSignRows"), ("width", "MeasuresWidthRows")):
+            rows[key] = "\n".join(f"{prose[mr['tag']]} & {fint(mr['m'])} & "
+                                  + " & ".join(mcell(mr, n, what) for n in ("lazy", "half", "degree")) + " \\\\"
+                                  for mr in meas)
+        index.append(f"MeasGapLo, MeasGapHi, MeasSignGap, MeasuresSignRows, MeasuresWidthRows: the lazy measure, "
+                     f"idleness 1/2 (computed at w_j and rescaled by Corollary 5.4) and the degree-biased walk, on "
+                     f"{len(meas)} graphs: the largest mean gaps and sign difference, and per graph the settled signs "
+                     f"and mean widths of TQ and the attainable range (results/measures)")
+
+    # ---- the attainable range as a stage of Algorithm 1 (the paragraph after Theorem 5.2)
     ks = [k for k in _all("kstar") if k.get("undecided", 0) >= 100]
     if ks:
         keys.update(KStarDecMin=f1(min(k["decided_by_kstar"] for k in ks)),
                     KStarDecMax=f1(max(k["decided_by_kstar"] for k in ks)),
                     KStarSlowMin=f1(min(k["slowdown"] for k in ks)), KStarSlowMax=f1(max(k["slowdown"] for k in ks)))
         index.append(f"KStarDec*, KStarSlow*: {len(ks)} graphs with at least 100 edges left undecided by TQ; share of "
-                     "them decided by the lower end of the full range and its relaxation without free degrees, and the time of "
-                     "TQ -> full range -> orcut over that of TQ -> orcut (solve times; building the local graphs is "
+                     "them decided by the lower end of the attainable range and its relaxation without free degrees, and the time of "
+                     "TQ -> attainable range -> orcut over that of TQ -> orcut (solve times; building the local graphs is "
                      "not counted, which favors this stage) (results/kstar)")
 
     # ---- Table 4: screen-then-solve

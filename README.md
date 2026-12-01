@@ -5,7 +5,7 @@ Code of the experiments (Section 6) of
 > Giorgio Micaletto and Tebe Nigrelli. *From Proxy to Guarantee: Two-Sided Ollivier–Ricci Bounds from Balanced
 > Forman Curvature.* 2026.
 
-The library `tqbound` computes TQ, the bound of Theorem 5.3; the full range of Theorem 5.2; screen-then-solve
+The library `tqbound` computes TQ, the bound of Theorem 5.3; the attainable range of Theorem 5.2; screen-then-solve
 (Algorithm 1); BF; and the baselines BM (Bhattacharya and Mukherjee) and TLW (Tian, Lubberts and Weber), whose
 theorems `tqbound/baselines.py` cites. `main.py` runs every experiment and writes the numbers, tables, and
 figures that the manuscript reads. Reference curvatures, and the baseline of every timing, come from
@@ -17,10 +17,10 @@ figures that the manuscript reads. Reference curvatures, and the baseline of eve
 
 | Paper | Task (`experiments/steps.py`) | Library (`tqbound/`) |
 |---|---|---|
-| Table 2: settled signs and widths, non-lazy measure | `tightness`, `range` | `tq_general`, `bm_tlw`, `full_range` |
-| Table 3: the most curved edges | `tightness` (`recovery`) | `tq_general`, `bm_tlw` |
-| The lazy measure, idleness 1/2, and a degree-biased walk (after Table 2) | `measures` | `tq_general`, `full_range` |
-| The full range as a stage of Algorithm 1 (after Theorem 5.2) | `kstar` | `tq_lazy`, `full_range` |
+| Table 2: settled signs and widths, non-lazy measure; the sign errors of BF | `tightness`, `range` | `tq_general`, `bm_tlw`, `bf`, `attainable_range` |
+| Table 3: the most curved edges | `tightness` (`recovery`) | `tq_general`, `bm_tlw`, `bf` |
+| Tables 6 and 7: the lazy measure, idleness 1/2, and a degree-biased walk | `measures` | `tq_general`, `attainable_range` |
+| The attainable range as a stage of Algorithm 1 (after Theorem 5.2) | `kstar` | `tq_lazy`, `attainable_range` |
 | Table 4: screen-then-solve at ϑ = 0 | `screening` | `screen_then_solve` |
 | Figure 4: runtimes | `benchmark` | `tq_lazy`, `bf` |
 | Figure 5: every threshold ϑ in [−2, 1] | `sweep` | `tq_general`, `bm_tlw` |
@@ -51,7 +51,7 @@ slurm/submit.sh                  # the experiments of the paper
 
 `submit.sh` plans the tasks (`tasks/compute.txt`, `tasks/timing.txt`), compiles the kernels, and downloads the
 large networks on the login node, then submits two job arrays and a gather that runs after both. Compute tasks
-are throughput: the tightness of every graph, and the full range and the other measures on chunks of edges
+are throughput: the tightness of every graph, and the attainable range and the other measures on chunks of edges
 (`python main.py plan -h` lists the sizes), so that the integer programs at hubs spread over many tasks;
 `python main.py task -h` lists their time limits. Timing
 tasks, whose times the paper reports, run one per exclusive node with a fixed number of threads. The
@@ -72,7 +72,7 @@ run of the commit that the paper pins.
 |---|---|
 | `tqbound/tq_lazy.py` | TQ for the lazy measure, in integer arithmetic, and BF |
 | `tqbound/tq_general.py` | TQ for one-step measures (lazy, uniform idleness, idleness w_j, degree-biased), in float64 |
-| `tqbound/full_range.py` | the full range of Theorem 5.2 |
+| `tqbound/attainable_range.py` | the attainable range of Theorem 5.2 |
 | `tqbound/screen.py` | screen-then-solve (Algorithm 1) for every rational threshold, with decisions in integers |
 | `tqbound/baselines.py` | BM and TLW (non-lazy measure) |
 | `experiments/graphs.py` | every graph: the registry of Tables 2 and 3, the networks of Table 4, the families of Figure 4 |

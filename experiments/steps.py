@@ -1,9 +1,11 @@
 """The experiments of Section 6, one function per task (main.py plans and runs them).
 
-  tightness  (graph)                  non-lazy measure: reference curvature, TQ, BM and TLW     Tables 2, 3
-  range      (graph, chunk)           non-lazy measure: the full range of Theorem 5.2            Table 2
-  measures   (graph, measure, chunk)  lazy, idleness 1/2 (Corollary 5.4), degree-biased walk: TQ and full range
-  kstar      (graph)                  lazy measure: the full range as a stage of Algorithm 1     after Theorem 5.2
+  tightness  (graph)                  non-lazy measure: reference curvature, TQ, BM, TLW and BF  Tables 2, 3
+  range      (graph, chunk)           non-lazy measure: the attainable range of Theorem 5.2      Table 2
+  measures   (graph, measure, chunk)  lazy, idleness 1/2 (Corollary 5.4), degree-biased walk:
+                                      TQ and the attainable range                                Tables 6, 7
+  kstar      (graph)                  lazy measure: the attainable range as a stage of Algorithm 1
+                                                                                                 after Theorem 5.2
   screening  (network)                lazy measure: Algorithm 1 at ϑ = 0, against full evaluation       Table 4
   sweep      (network)                non-lazy measure: Algorithm 1 at every threshold in [-2, 1]       Figure 5
   benchmark  (family, size)           lazy measure: times of full evaluation, TQ, and BF                Figure 4
@@ -107,39 +109,42 @@ def violations(lo_n, up_n, D, num, den):
 
 
 # ----------------------------------------------------------------------------- tightness (Tables 2, 3)
-def recovery(lo_n, up_n, D, num, den, qs=(1, 5, 10)):
-    """Table 3. For the q% most negatively (bottom) and most positively (top) curved edges: the share that the
-    interval [lo_n/D, up_n/D] decides given the threshold (bottom: upper end at most the q-quantile of kappa;
-    top: lower end at least the (100-q)-quantile), and the share recovered by ranking the edges on the
-    midpoint of the interval. Decisions compare integers: kappa = (den - num)/den and the ends are integers over D."""
-    m = len(D)
+def recovery(score, num, den, lo_n=None, up_n=None, D=None, qs=(1, 5, 10)):
+    """Table 3. For the q% most negatively (bottom) and most positively (top) curved edges: the share recovered by
+    ranking the edges on ``score``. For an interval [lo_n/D, up_n/D] also: the share it decides given the threshold
+    (bottom: upper end at most the q-quantile of kappa; top: lower end at least the (100-q)-quantile), the share of
+    all edges whose side of the threshold it decides, and its mean width on the q% edges. Decisions compare
+    integers: kappa = (den - num)/den and the ends are integers over D."""
+    m = len(score)
     kn = (den - num).astype(object); kd = den.astype(object)
-    lo, up, Do = lo_n.astype(object), up_n.astype(object), D.astype(object)
-    mid = (lo_n + up_n) / (2.0 * D)
     order = np.argsort((den - num) / den, kind="stable")
     out = {}
     for q in qs:
         mq = max(1, int(np.ceil(q * m / 100)))
         res = {}
         for side in ("bottom", "top"):
-            e = order[mq - 1] if side == "bottom" else order[m - mq]
+            below = side == "bottom"
+            e = order[mq - 1] if below else order[m - mq]
             tn, td = kn[e], kd[e]                                   # the threshold tn / td
-            if side == "bottom":
-                member, dec = kn * td <= tn * kd, up * td <= tn * Do
-                ranked = np.argsort(mid, kind="stable")[:mq]
-            else:
-                member, dec = kn * td >= tn * kd, lo * td >= tn * Do
-                ranked = np.argsort(-mid, kind="stable")[:mq]
-            member = np.asarray(member, bool); dec = np.asarray(dec, bool)
-            res[side] = {"size": int(member.sum()), "decided": 100 * float(dec.sum() / member.sum()),
-                         "ranked": 100 * float(member[ranked].sum() / mq)}
+            member = np.asarray(kn * td <= tn * kd if below else kn * td >= tn * kd, bool)
+            ranked = np.argsort(score if below else -score, kind="stable")[:mq]
+            res[side] = {"size": int(member.sum()), "ranked": 100 * float(member[ranked].sum() / mq)}
+            if lo_n is not None:
+                lo, up, Do = lo_n.astype(object), up_n.astype(object), D.astype(object)
+                inside = np.asarray(up * td <= tn * Do if below else lo * td >= tn * Do, bool)
+                outside = np.asarray(lo * td > tn * Do if below else up * td < tn * Do, bool)
+                res[side].update(decided=100 * float(inside.sum() / member.sum()),
+                                 all_decided=100 * float((inside | outside).mean()),
+                                 width=float(np.mean(((up_n - lo_n) / D)[member])))
         out[str(q)] = res
     return out
 
 
 def tightness(spec, threads, force=False):
     """Non-lazy measure: the share of edges whose sign each bound settles, the mean width, the violations
-    (checked in integers against orcut), and the most curved edges of Table 3."""
+    (checked in integers against orcut), the most curved edges of Table 3, and the share of edges on which the
+    sign of BF differs from that of kappa. BF is rational with denominator at most d_i d_j gamma_max, so its
+    values above -1e-12 are nonnegative."""
     if done("tightness", spec.tag) and not force:
         return load_json("tightness", spec.tag)
     n, E = graphs.load(spec)
@@ -158,14 +163,19 @@ def tightness(spec, threads, force=False):
         res[f"{b}_sign"] = 100 * float(np.mean((lo >= 0) | (up < 0)))
         res[f"{b}_width"] = float(np.mean((up - lo) / D))
     res["violations"] = {b: violations(lo, up, D, num, den) for b, (lo, up) in ends.items()}
-    res["recovery"] = {b: recovery(lo, up, D, num, den) for b, (lo, up) in ends.items()}
+    res["recovery"] = {b: recovery((lo + up) / (2.0 * D), num, den, lo, up, D) for b, (lo, up) in ends.items()}
+    bfv = bf(ip, ix, ge)
+    neg, bneg = np.asarray(num > den, bool), bfv < -1e-12
+    res["bf_wrong"] = 100 * float(np.mean(bneg != neg))
+    res["bf_errors"] = {"bf_negative": int((bneg & ~neg).sum()), "bf_nonnegative": int((~bneg & neg).sum())}
+    res["recovery"]["bf"] = recovery(bfv, num, den)
     save("tightness", spec.tag, res, {"edges": ge, "k": k, "num": num, "den": den, "D": D, "tq_lo": ends["tq"][0],
                                       "tq_up": ends["tq"][1], "bm_lo": ends["bm"][0], "tlw_lo": ends["tlw"][0],
-                                      "base_up": ends["bm"][1]})
+                                      "base_up": ends["bm"][1], "bf": bfv})
     return res
 
 
-# --------------------------------------------------------------------------------- full range (Table 2)
+# ---------------------------------------------------------------------------- attainable range (Table 2)
 MILP_LIMIT, MILP_BUDGET = 1800.0, 18000.0   # seconds per integer program, and of integer programs per task
 DEGREE_TOL = 1e-6   # HiGHS meets the constraints to 1e-7 and integrality to 1e-6: the chain tolerance for the
                     # degree-biased walk, the one measure evaluated in floating point (1e-9 for the others)
@@ -198,7 +208,7 @@ def _upper_ends(adj, deg, edges, idx, measure, threads, limit, budget=None):
     return vals, ok
 
 
-def _full_range(adj, deg, edges, measure, up_tq, threads, limit, fractions, budget=None):
+def _attainable_range(adj, deg, edges, measure, up_tq, threads, limit, fractions, budget=None):
     """Lower end, relaxation without free degrees, and upper end of every edge; the integer program runs only
     where the upper end can differ from the lower end, that is, where both the relaxation and TQ exceed it."""
     r = lower_and_relaxed(adj, deg, edges, measure, n_jobs=threads, fractions=fractions)
@@ -218,7 +228,7 @@ def _chain_violations(lo, lo_s, k, hi_s, hi_f, up, solved, tol=1e-9):
 
 
 def range_chunk(spec, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False):
-    """The full range of Theorem 5.2 for the non-lazy measure on chunk c of K of the edges of a graph."""
+    """The attainable range of Theorem 5.2 for the non-lazy measure on chunk c of K of the edges of a graph."""
     key = f"{c:05d}of{K:05d}"
     if done("range", spec.tag, key) and not force:
         return False
@@ -233,7 +243,7 @@ def range_chunk(spec, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, 
     lo, up = o[:, 0], o[:, 1]
     lo_n, up_n = snap(lo, D), snap(up, D)
     edges = [(int(u), int(v)) for u, v in sub]
-    lo_s, hi_s, hi_f, solved, lo_frac, nmilp = _full_range(adj, deg, edges, 0.0, up, threads, time_limit, True, budget)
+    lo_s, hi_s, hi_f, solved, lo_frac, nmilp = _attainable_range(adj, deg, edges, 0.0, up, threads, time_limit, True, budget)
     hi_n = np.zeros(len(idx), np.int64)
     hi_n[solved] = snap(hi_s[solved], D[solved])
     settled_tq = (lo_n >= 0) | (up_n < 0)
@@ -275,11 +285,11 @@ def merge_range(spec):
 
 # ------------------------------------------------------------------------------------- other measures
 MEASURES = (("lazy", "lazy", (0, 0.0, 0)), ("half", "wj", (2, 0.0, 0)), ("degree", "degree", (0, 0.0, 1)))
-# name, measure of full_range, mode of tq_general; "half" is computed at the idleness w_j of each edge
+# name, measure of attainable_range, mode of tq_general; "half" is computed at the idleness w_j of each edge
 
 
 def measures_chunk(spec, name, c, K, threads, time_limit=MILP_LIMIT, budget=MILP_BUDGET, force=False):
-    """TQ and the full range for one measure on chunk c of K of the edges of a graph."""
+    """TQ and the attainable range for one measure on chunk c of K of the edges of a graph."""
     key = f"{name}-{c:05d}of{K:05d}"
     if done("measures", spec.tag, key) and not force:
         return False
@@ -297,7 +307,7 @@ def measures_chunk(spec, name, c, K, threads, time_limit=MILP_LIMIT, budget=MILP
     o = tq(ip, ix, sub, mode, threads)
     lo, up = o[:, 0], o[:, 1]
     edges = [(int(u), int(v)) for u, v in sub]
-    lo_s, hi_s, hi_f, solved, _, _ = _full_range(adj, deg, edges, fr_measure, up, threads, time_limit, False, budget)
+    lo_s, hi_s, hi_f, solved, _, _ = _attainable_range(adj, deg, edges, fr_measure, up, threads, time_limit, False, budget)
     a_ = np.minimum(deg[sub[:, 0]], deg[sub[:, 1]]); b_ = np.maximum(deg[sub[:, 0]], deg[sub[:, 1]])
     D = grid(name, a_, b_)
     if D is not None:                   # decisions in integers on the grid of the measure
@@ -331,7 +341,8 @@ def merge_measures(spec):
         res[name] = {"complete": bool(len(have) == ps[0][0]["K"] and sv.all()),
                      "violations": int(sum(meta["violations"] for meta, _ in ps)),
                      "gap_lo": _mean(cat["lo_s"] - cat["lo"], sv), "gap_hi": _mean(cat["up"] - cat["hi_s"], sv),
-                     "tq_sign": 100 * float(cat["settled_tq"].mean()),
+                     "tq_sign": 100 * float(cat["settled_tq"].mean()), "tq_width": float(np.mean(cat["up"] - cat["lo"])),
+                     "range_width": _mean(cat["hi_s"] - cat["lo_s"], sv),
                      "range_sign": 100 * _mean(cat["settled_r"], sv) if sv.any() else float("nan")}
     if len(res) == 2:
         return None
@@ -339,10 +350,10 @@ def merge_measures(spec):
     return res
 
 
-# ---------------------------------------------- the full range as a stage of Algorithm 1 (after Theorem 5.2)
+# ---------------------------------------- the attainable range as a stage of Algorithm 1 (after Theorem 5.2)
 def kstar(tag, name, n, E, threads, reps, force=False):
-    """Lazy measure: on the edges that TQ leaves undecided at ϑ = 0, the share that the lower end of the full
-    range and its relaxation without free degrees decide, and the time of TQ -> full range -> orcut over that
+    """Lazy measure: on the edges that TQ leaves undecided at ϑ = 0, the share that the lower end of the
+    attainable range and its relaxation without free degrees decide, and the time of TQ -> attainable range -> orcut over that
     of TQ -> orcut (solve times; building the local graphs is not timed)."""
     if done("kstar", tag) and not force:
         return load_json("kstar", tag)

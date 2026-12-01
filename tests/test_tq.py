@@ -9,7 +9,7 @@ import orcut
 import pytest
 from orcut.measures import Walk
 
-from tqbound.full_range import lower_and_relaxed, upper_end
+from tqbound.attainable_range import lower_and_relaxed, upper_end
 from tqbound.tq_general import tq_general
 from tqbound.tq_lazy import bf, tq_lazy
 from tqbound.baselines import bm_tlw, snap
@@ -75,7 +75,7 @@ def test_general_kernel_contains(mode, measure):
 
 
 @pytest.mark.parametrize("measure", ["lazy", 0.0])
-def test_full_range_chain(measure):
+def test_attainable_range_chain(measure):
     for G in _graphs(4, 3):
         G, g, ge, ip, ix = _graph(G)
         adj = [set(G[v]) for v in range(G.number_of_nodes())]; deg = np.array([len(a) for a in adj])

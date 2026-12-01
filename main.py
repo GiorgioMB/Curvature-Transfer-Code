@@ -190,8 +190,8 @@ def main():
     for p in (p_plan, p_all):
         p.add_argument("--quick", action="store_true", help="small graphs and sizes (a smoke run)")
         p.add_argument("--only", default=None, help="comma-separated graph names or tags of the registry")
-        p.add_argument("--range-chunk-edges", type=int, default=500, help="edges per full-range task")
-        p.add_argument("--range-max-edges", type=int, default=100_000, help="no full range above this size (0: none)")
+        p.add_argument("--range-chunk-edges", type=int, default=500, help="edges per attainable-range task")
+        p.add_argument("--range-max-edges", type=int, default=100_000, help="no attainable range above this size (0: none)")
         p.add_argument("--measures-chunk-edges", type=int, default=500)
         p.add_argument("--measures-max-edges", type=int, default=10_000)
         p.add_argument("--sizes", default=None, help="comma-separated sizes of the runtime benchmark")
