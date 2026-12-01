@@ -2,22 +2,27 @@
 
   python main.py plan [--quick] [--only ...]             write tasks/compute.txt and tasks/timing.txt
   python main.py task --list tasks/compute.txt --index 7  run one task
-  python main.py task --list L --worker W --workers N     run the tasks W, W + N, W + 2N, ... of L in turn (in an
-                                                          array, W and N come from Slurm)
+  python main.py batches [--minutes 30]                   group the tasks without output into batches of about
+                                                          30 minutes, and the longer tasks one per batch
+  python main.py task --list L --batches B [--batch k]    run the tasks of line k of the batch file B (in an
+                                                          array, k comes from Slurm)
   python main.py forget --list L [--unsolved]             delete the outputs of the tasks of L (or of those whose
                                                           integer programs did not all finish), so that they rerun
+  python main.py check [--paper submission.tex]           every task ran, the gather is current, and every key,
+                                                          table and figure the manuscript reads is there
   python main.py gather                                   merge the chunks, write generated/ and figures_paper/
   python main.py all [--quick]                            plan, run every task in this process, gather
   python main.py warmup                                   compile the kernels once, before the arrays
   python main.py download [--quick]                       fetch the networks of Table 4 (needs internet)
 
 Compute tasks are throughput; timing tasks are those whose times the paper reports, run on dedicated nodes.
-Each job of an array is a worker that runs many tasks in turn, so that jobs last long. Every task resumes (its
-output is kept unless --force, or until forget deletes it) and records its provenance in results/_tasks/
+Each job of an array runs a batch of tasks, about half an hour of work. Every task resumes (its output is kept
+unless --force, or until forget deletes it) and records its provenance in results/_tasks/
 (times, cores, memory, node, processor, cluster, Slurm ids, versions), which feeds the code availability
 statement. experiments/steps.py says what each task computes.
 """
 import argparse
+import glob
 import json
 import math
 import os
@@ -31,7 +36,8 @@ import numpy as np
 
 from experiments import graphs, paper, steps as S
 
-TASKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasks")
+ROOT = os.path.dirname(os.path.abspath(__file__))
+TASKS = os.path.join(ROOT, "tasks")
 BENCH_SIZES, BENCH_SIZES_QUICK = [1_000, 3_000, 10_000, 30_000, 100_000, 300_000, 1_000_000], [1_000, 3_000, 10_000]
 
 
@@ -95,12 +101,12 @@ def outputs(t):
            "benchmark": lambda: f"{int(t[2]):09d}"}.get(step, lambda: None)()
     tag = t[-1] if step in ("screening", "sweep") else tag
     base = S.path(step, tag, key)[:-5]
-    return [base + ".json", base + ".npz", os.path.join(S.RESULTS, "_tasks", "-".join(t).replace("/", "_") + ".json")]
+    return [base + ".json", base + ".npz", os.path.join(S.RESULTS, "_tasks", "-".join(t).replace("/", "_") + ".json"), _marker(t)]
 
 
 def forget(task_list, unsolved=False, write=None):
     """Delete the outputs of the tasks of a list (with unsolved: only of the attainable-range and measures chunks
-    whose integer programs did not all finish), so that workers recompute them; write the forgotten tasks to a list."""
+    whose integer programs did not all finish), so that the next submission recomputes them; write the forgotten tasks to a list."""
     gone = []
     for t in read_list(task_list):
         files = outputs(t)
@@ -118,16 +124,120 @@ def forget(task_list, unsolved=False, write=None):
     return gone
 
 
-def work(task_list, worker, workers, threads, reps, limit, budget, force, stop_after=None):
-    """Run the tasks worker, worker + workers, ... of a list in turn; start none after stop_after hours."""
-    end = time.time() + 3600 * stop_after if stop_after else None
+# Estimated seconds of a task never run before (a task that started and did not finish counts as long)
+DEFAULT_SECONDS = {"tightness": 60, "range": 600, "measures": 300, "kstar": 300, "benchmark": 300,
+                   "screening": 7200, "sweep": 7200}
+
+
+def _marker(t):
+    return os.path.join(S.RESULTS, "_tasks", "-".join(t).replace("/", "_") + ".started")
+
+
+def _group(t):
+    """Tasks whose times are alike: one step on one graph (and measure)."""
+    return (t[0], t[2]) if t[0] in ("screening", "sweep") else tuple(t[:3]) if t[0] == "measures" else tuple(t[:2])
+
+
+def batches(task_list, minutes=30.0):
+    """Group the tasks of a list that have no output into batches, a line of task indices each: short batches of
+    about `minutes` of estimated work (<list>-short.txt), and a batch of its own for each task estimated longer
+    (<list>-long.txt). A task's estimate is its last wall time, from results/_tasks or from earlier runs set
+    aside as results-*/_tasks, else the median of its group, else DEFAULT_SECONDS."""
+    walls, groups = {}, {}
+    for p in sorted(glob.glob(os.path.join(ROOT, "results*", "_tasks", "*.json"))):   # results/ sorts last
+        try:
+            r = json.load(open(p)); walls[tuple(r["task"])] = float(r["wall"])
+        except (OSError, ValueError, KeyError):
+            pass
+    for t, w in walls.items():
+        groups.setdefault(_group(list(t)), []).append(w)
+    med = {g: float(np.median(v)) for g, v in groups.items()}
+
+    def estimate(t):
+        if os.path.exists(_marker(t)):
+            return math.inf
+        w = walls.get(tuple(t))
+        return w if w is not None else med.get(_group(t), DEFAULT_SECONDS[t[0]])
+    tasks, target = read_list(task_list), 60 * minutes
+    todo = [(estimate(t), i) for i, t in enumerate(tasks) if not os.path.exists(outputs(t)[0])]
+    short = []                                               # first fit, longest first
+    for e, i in sorted(((e, i) for e, i in todo if e <= target), reverse=True):
+        for b in short:
+            if b[0] + e <= target:
+                b[0] += e; b[1].append(i); break
+        else:
+            short.append([e, [i]])
+    for kind, bs in (("short", [b[1] for b in short]), ("long", [[i] for e, i in todo if e > target])):
+        with open(f"{task_list[:-4]}-{kind}.txt", "w") as fh:
+            fh.write("".join(" ".join(map(str, sorted(b))) + "\n" for b in bs))
+    return len(short), len(todo) - sum(len(b[1]) for b in short)
+
+
+def run_batch(task_list, batch_file, line, threads, reps, limit, budget, force):
+    """Run in turn the tasks of one line of a batch file."""
+    with open(batch_file) as fh:
+        idx = [int(x) for x in fh.read().splitlines()[line].split()]
     tasks = read_list(task_list)
-    for idx in range(worker, len(tasks), workers):
-        if end and time.time() > end:
-            log(f"stopping after {stop_after} h; resubmit to run the rest")
-            break
-        ran = run(task_list, idx, threads, reps, limit, budget, force)
-        log(f"{os.path.basename(task_list)[:-4]} {idx} {' '.join(tasks[idx])}: {'done' if ran else 'already done'}")
+    for i in idx:
+        ran = run(task_list, i, threads, reps, limit, budget, force)
+        log(f"{os.path.basename(task_list)[:-4]} {i} {' '.join(tasks[i])}: {'done' if ran else 'already done'}")
+
+
+def check(paper_tex=None):
+    """Whether the run is complete: every planned task has its output, the gather finds no problem, and
+    generated/numbers.tex is current; with paper_tex, also every key, table and figure that the manuscript reads.
+    Prints a report and returns the number of failures."""
+    import collections
+    import re
+    fails, warns = [], []
+    for lst in ("compute", "timing"):
+        p = os.path.join(TASKS, f"{lst}.txt")
+        if not os.path.exists(p):
+            fails.append(f"no tasks/{lst}.txt: run python main.py plan"); continue
+        tasks = read_list(p)
+        miss = [t for t in tasks if not os.path.exists(outputs(t)[0])]
+        if miss:
+            by = collections.Counter(t[0] for t in miss)
+            fails.append(f"{lst}: {len(miss)} of {len(tasks)} tasks have no output ("
+                         + ", ".join(f"{v} {k}" for k, v in sorted(by.items())) + "); slurm/submit.sh runs them")
+        uns = [t for t in tasks if t[0] in ("range", "measures") and os.path.exists(outputs(t)[1])
+               and not np.load(outputs(t)[1])["solved"].all()]
+        if uns:
+            warns.append(f"{lst}: {len(uns)} chunks have integer programs that did not finish (the captions say so; "
+                         f"python main.py forget --list tasks/{lst}.txt --unsolved, then slurm/submit.sh, reruns them)")
+    keys, rows, _, problems = paper.build()
+    fails += [f"gather would refuse: {x}" for x in problems]
+    gen = os.path.join(ROOT, "generated", "numbers.tex")
+    if not os.path.exists(gen):
+        fails.append("no generated/numbers.tex: run python main.py gather")
+    else:
+        disk = dict(re.findall(r"\\csname res@(\w+)\\endcsname\{(.*?)\}\n", open(gen, encoding="utf-8").read()))
+        stale = [k for k in keys if disk.get(k) != keys[k]]
+        if stale:
+            fails.append(f"generated/numbers.tex is older than the results ({len(stale)} keys differ): run python main.py gather")
+    if paper_tex:
+        tex = open(paper_tex, encoding="utf-8").read()
+        allowed_empty = {"RangeMissing", "MeasMissing"}          # sentences that are empty when nothing is missing
+        for name, used, have in (("number", set(re.findall(r"\\res\{(\w+)\}", tex)), keys),
+                                 ("table", set(re.findall(r"\\resrows\{(\w+)\}", tex)), rows)):
+            gone = sorted(used - set(have))
+            if gone:
+                fails.append(f"the manuscript reads {len(gone)} {name} keys that the results do not give: {', '.join(gone)}")
+        empty = sorted(k for k in set(re.findall(r"\\res\{(\w+)\}", tex)) & set(keys) if keys[k] == "" and k not in allowed_empty)
+        if empty:
+            fails.append(f"empty keys: {', '.join(empty)}")
+        figs = [f for f in re.findall(r"\\includegraphics(?:\[[^]]*\])?\{([^}]*)\}", tex)
+                if not any(os.path.exists(os.path.join(ROOT, f + x)) for x in ("", ".pdf", ".png"))]
+        if figs:
+            fails.append(f"missing figures: {', '.join(figs)}")
+        if "\\pending{" in tex:
+            warns.append(f"{tex.count(chr(92) + 'pending{')} values are still marked \\pending in the manuscript")
+    for w in warns:
+        print("warning:", w)
+    for f in fails:
+        print("FAIL:", f)
+    print("check: " + ("every task ran and every key is there" if not fails else f"{len(fails)} failures"))
+    return len(fails)
 
 
 def _dispatch(t, threads, reps, limit, budget, force):
@@ -167,6 +277,8 @@ def run(task_list, index, threads, reps=5, limit=S.MILP_LIMIT, budget=S.MILP_BUD
     import orcut
     import scipy
     t = read_list(task_list)[index]
+    os.makedirs(os.path.join(S.RESULTS, "_tasks"), exist_ok=True)
+    open(_marker(t), "w").close()                            # left behind if the task does not finish
     t0 = time.time(); r0 = resource.getrusage(resource.RUSAGE_SELF)
     ran = _dispatch(t, threads, reps, limit, budget, force)
     t1 = time.time(); r1 = resource.getrusage(resource.RUSAGE_SELF); rc = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -184,6 +296,7 @@ def run(task_list, index, threads, reps=5, limit=S.MILP_LIMIT, budget=S.MILP_BUD
         os.makedirs(os.path.join(S.RESULTS, "_tasks"), exist_ok=True)
         with open(os.path.join(S.RESULTS, "_tasks", "-".join(t).replace("/", "_") + ".json"), "w") as fh:
             json.dump(rec, fh, indent=1)
+    os.remove(_marker(t))
     return ran
 
 
@@ -244,9 +357,8 @@ def main():
         p.add_argument("--sizes", default=None, help="comma-separated sizes of the runtime benchmark")
     p_task.add_argument("--list", required=True)
     p_task.add_argument("--index", type=int, default=None, help="run this one task")
-    p_task.add_argument("--worker", type=int, default=None, help="default: SLURM_ARRAY_TASK_ID")
-    p_task.add_argument("--workers", type=int, default=None, help="default: the size of the Slurm array")
-    p_task.add_argument("--stop-after", type=float, default=None, help="hours after which a worker starts no task")
+    p_task.add_argument("--batches", default=None, help="a batch file of python main.py batches")
+    p_task.add_argument("--batch", type=int, default=None, help="its line (default: SLURM_ARRAY_TASK_ID)")
     for p in (p_task, p_all):
         p.add_argument("--threads", type=int, default=None, help="threads (default: Slurm's cores, else numba's)")
         p.add_argument("--reps", type=int, default=5, help="timing repetitions")
@@ -259,6 +371,8 @@ def main():
     p_forget.add_argument("--list", required=True)
     p_forget.add_argument("--unsolved", action="store_true", help="only chunks whose integer programs did not all finish")
     p_forget.add_argument("--write", default=None, help="write the forgotten tasks to this list")
+    sub.add_parser("batches").add_argument("--minutes", type=float, default=30.0, help="work per short batch")
+    sub.add_parser("check").add_argument("--paper", default=None, help="the manuscript, to check the keys it reads")
     sub.add_parser("gather"); sub.add_parser("warmup")
     sub.add_parser("download").add_argument("--quick", action="store_true")
     a = ap.parse_args()
@@ -274,13 +388,15 @@ def main():
             ran = run(a.list, a.index, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
             log(f"{os.path.basename(a.list)[:-4]} {a.index} {' '.join(read_list(a.list)[a.index])}: {'done' if ran else 'already done'}")
         elif a.cmd == "task":
-            env = os.environ
-            worker = a.worker if a.worker is not None else int(env["SLURM_ARRAY_TASK_ID"])
-            workers = a.workers or int(env.get("SLURM_ARRAY_TASK_COUNT") or int(env.get("SLURM_ARRAY_TASK_MAX", 0)) + 1)
-            work(a.list, worker, workers, th, a.reps, a.milp_time_limit, a.range_budget, a.force, a.stop_after)
+            if not a.batches:
+                ap.error("task needs --index or --batches")
+            line = a.batch if a.batch is not None else int(os.environ["SLURM_ARRAY_TASK_ID"])
+            run_batch(a.list, a.batches, line, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
         else:
             for lst in ("compute", "timing"):
-                work(os.path.join(TASKS, f"{lst}.txt"), 0, 1, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
+                path = os.path.join(TASKS, f"{lst}.txt")
+                for i in range(len(read_list(path))):
+                    run(path, i, th, a.reps, a.milp_time_limit, a.range_budget, a.force)
     if a.cmd in ("gather", "all"):
         keys, rows, figs, _ = gather()
         log(f"gather: {len(keys)} numbers, {len(rows)} tables, {len(figs)} figures -> generated/, figures_paper/")
@@ -288,6 +404,12 @@ def main():
         warmup(); log("warmup: kernels compiled")
     if a.cmd == "download":
         download(a.quick)
+    if a.cmd == "batches":
+        for lst in ("compute", "timing"):
+            ns, nl = batches(os.path.join(TASKS, f"{lst}.txt"), a.minutes)
+            log(f"batches: {lst}, {ns} short (tasks/{lst}-short.txt) and {nl} long (tasks/{lst}-long.txt)")
+    if a.cmd == "check":
+        raise SystemExit(1 if check(a.paper) else 0)
     if a.cmd == "forget":
         log(f"forget: {len(forget(a.list, a.unsolved, a.write))} tasks" + (f", listed in {a.write}" if a.write else ""))
 

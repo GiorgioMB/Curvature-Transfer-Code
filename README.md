@@ -53,22 +53,24 @@ slurm/submit.sh                  # the experiments of the paper
 ```
 
 `submit.sh` plans the tasks (`tasks/compute.txt`, `tasks/timing.txt`), compiles the kernels, and downloads the
-large networks on the login node (the first task that loads a network parses it), then submits two job arrays and
-a gather that runs after both. Each job of an array is a worker that runs every N-th task of its list in turn,
-N the size of the array, and starts no task after `STOP_AFTER` hours (12 by default), so that jobs are few and
-long-lived. Compute tasks are throughput: the tightness of every graph, and the attainable range and the other
-measures on chunks of edges (`python main.py plan -h` lists the sizes), so that the integer programs at hubs
+large networks on the login node (the first task that loads a network parses it). It then groups the tasks without
+output into batches of about half an hour of work, estimated from the times of earlier runs (also of runs set aside
+as `results-*/`), gives each longer task a batch of its own, and submits the batches as job arrays with a gather
+that runs after them. Compute tasks are throughput: the tightness of every graph, and the attainable range and the
+other measures on chunks of edges (`python main.py plan -h` lists the sizes), so that the integer programs at hubs
 spread over many tasks; `python main.py task -h` lists their time limits. Timing tasks, whose times the paper
 reports, run on exclusive nodes with a fixed number of threads. The `slurm/*.sbatch` files set the resources.
-Resubmitting resumes: a task whose output exists is skipped.
-
-To recompute chosen tasks, delete their outputs and run workers over the list that `forget` writes, for example
-the chunks whose integer programs did not all finish:
+Rerunning `submit.sh` resumes: only tasks without output are submitted. To recompute chosen tasks, delete their
+outputs with `forget` (with `--unsolved`, the chunks whose integer programs did not all finish), then rerun it:
 
 ```bash
-python main.py forget --list tasks/compute.txt --unsolved --write tasks/rerun.txt
-sbatch --array=0-$(( $(wc -l < tasks/rerun.txt) - 1 )) slurm/compute.sbatch --list tasks/rerun.txt
+python main.py forget --list tasks/compute.txt --unsolved
+slurm/submit.sh
 ```
+
+When the gather has run, `python main.py check --paper path/to/manuscript.tex` reports every task without output,
+every problem that the gather found, a `generated/numbers.tex` older than the results, and every number, table or
+figure that the manuscript reads and the results do not give; it exits with status 1 if any of these fails.
 
 The gather writes `generated/numbers.tex` (every `\res` and `\resrows` key), `generated/INDEX.md`, and
 `figures_paper/`; copy both directories next to the manuscript. It refuses to write if any check failed: a
