@@ -35,7 +35,7 @@ def log(*a):
 
 
 # ----------------------------------------------------------------------------------------------- plan
-def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=100_000, measures_chunk_edges=500,
+def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, measures_chunk_edges=500,
          measures_max_edges=10_000, sizes=None):
     """Write the task lists, one tab-separated task per line; returns their lengths."""
     compute, timing = [], []
@@ -191,7 +191,7 @@ def main():
         p.add_argument("--quick", action="store_true", help="small graphs and sizes (a smoke run)")
         p.add_argument("--only", default=None, help="comma-separated graph names or tags of the registry")
         p.add_argument("--range-chunk-edges", type=int, default=500, help="edges per attainable-range task")
-        p.add_argument("--range-max-edges", type=int, default=100_000, help="no attainable range above this size (0: none)")
+        p.add_argument("--range-max-edges", type=int, default=0, help="no attainable range above this size (0: no limit)")
         p.add_argument("--measures-chunk-edges", type=int, default=500)
         p.add_argument("--measures-max-edges", type=int, default=10_000)
         p.add_argument("--sizes", default=None, help="comma-separated sizes of the runtime benchmark")

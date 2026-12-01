@@ -277,6 +277,7 @@ def merge_range(spec):
            "range_sign": 100 * _mean(cat["settled_r"], sv) if sv.any() else float("nan"),
            "range_width": _mean(cat["hi_s"] - cat["lo_s"], sv), "gap_lo": _mean(cat["lo_s"] - cat["lo"], sv),
            "gap_hi": _mean(cat["up"] - cat["hi_s"], sv),
+           "positive_width": int(np.sum((cat["hi_s"] - cat["lo_s"])[sv] > 1e-12)),
            "free_degrees_bind": int(np.sum(np.abs(cat["hi_f"] - cat["hi_s"])[sv] > 1e-9)),
            "violations": int(sum(meta["violations"] for meta, _ in ps))}
     save("range", spec.tag, res)

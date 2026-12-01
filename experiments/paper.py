@@ -136,6 +136,15 @@ def build():
                      "decided in integers on the grid 1/(d_i d_j); BFWrong = share of edges on which BF < 0 and "
                      "kappa < 0 disagree; BFErrCount = number of such edges, BFErrNonneg = those with BF >= 0 > kappa")
     comp = [rng[r["tag"]] for r in tight if r["tag"] in rng and rng[r["tag"]]["complete"]]
+    zero = [(r, rng[r["tag"]]) for r in tight if r["tag"] in rng and rng[r["tag"]]["complete"]
+            and rng[r["tag"]].get("positive_width") == 0]
+    if zero:                                         # the local data determines kappa on every edge
+        keys.update(ZeroWidthGraphs=_join([prose[r["tag"]] for r, _ in zero]),
+                    ZeroWidthSignGap=f1(max(g["range_sign"] - g["tq_sign"] for _, g in zero)),
+                    ZeroWidthGapLo=f3(float(np.mean([g["gap_lo"] for _, g in zero]))),
+                    ZeroWidthGapHi=f3(float(np.mean([g["gap_hi"] for _, g in zero]))))
+        index.append("ZeroWidth*: the graphs whose attainable range has width 0 on every edge, the largest difference "
+                     "of settled signs between it and TQ there, and the mean gaps of the two ends of TQ (results/range)")
     if comp:
         keys.update(GapLoMean=f3(np.mean([c["gap_lo"] for c in comp])), GapHiMean=f3(np.mean([c["gap_hi"] for c in comp])),
                     SignGapMax=f1(max(c["range_sign"] - c["tq_sign"] for c in comp)))
