@@ -5,24 +5,26 @@ Code of the experiments (Section 6) of
 > Giorgio Micaletto and Tebe Nigrelli. *From Proxy to Guarantee: Two-Sided Ollivier–Ricci Bounds from Balanced
 > Forman Curvature.* 2026.
 
-The library `tqbound` computes TQ, the bound of Theorem 5.3; the attainable range of Theorem 5.2; screen-then-solve
-(Algorithm 1); BF; and the baselines BM (Bhattacharya and Mukherjee) and TLW (Tian, Lubberts and Weber), whose
-theorems `tqbound/baselines.py` cites. `main.py` runs every experiment and writes the numbers, tables, and
-figures that the manuscript reads. Reference curvatures, and the baseline of every timing, come from
-[orcut](https://github.com/GiorgioMB/orcut) (`faster-or-curvature` on PyPI, at the version pinned in
-`pyproject.toml`) in integer arithmetic. The Lean formalization of the theorems is
-[BF-OR-Lean](https://github.com/GiorgioMB/BF-OR-Lean), at the commit that Appendix C of the paper pins.
+The library `tqbound` computes TQ, the bound of Theorem 5.3, for one-step measures; the attainable range of
+Theorem 5.2; and the baselines BM (Bhattacharya and Mukherjee) and TLW (Tian, Lubberts and Weber), whose theorems
+`tqbound/baselines.py` cites. The native backend (Rust) of [orcut](https://github.com/GiorgioMB/faster-or-curvature)
+(`faster-or-curvature` on PyPI, at the version pinned in `pyproject.toml`) gives the reference curvatures, in integer
+arithmetic, and the baseline of every timing; it also computes the bound of the lazy measure in integers
+(`orcut.tq_bound`), screen-then-solve (`orcut.screen`, Algorithm 1), and BF (`orcut.balanced_forman`), which the
+timings use. `main.py` runs every experiment and writes the numbers, tables, and figures that the manuscript reads.
+The Lean formalization of the theorems is [BF-OR-Lean](https://github.com/GiorgioMB/BF-OR-Lean), at the commit that
+Appendix C of the paper pins.
 
 ## Where each result comes from
 
-| Paper | Task (`experiments/steps.py`) | Library (`tqbound/`) |
+| Paper | Task (`experiments/steps.py`) | Implementation (`tqbound/`, `orcut`) |
 |---|---|---|
-| Table 2: settled signs and widths, non-lazy measure; the sign errors of BF | `tightness`, `range` | `tq_general`, `bm_tlw`, `bf`, `attainable_range` |
-| Table 3: the most curved edges | `tightness` (`recovery`) | `tq_general`, `bm_tlw`, `bf` |
+| Table 2: settled signs and widths, non-lazy measure; the sign errors of BF | `tightness`, `range` | `tq_general`, `bm_tlw`, `attainable_range`, `orcut.balanced_forman` |
+| Table 3: the most curved edges | `tightness` (`recovery`) | `tq_general`, `bm_tlw`, `orcut.balanced_forman` |
 | Tables 6 and 7: the lazy measure, idleness 1/2, and a degree-biased walk | `measures` | `tq_general`, `attainable_range` |
-| The attainable range as a stage of Algorithm 1 (after Theorem 5.2) | `kstar` | `tq_lazy`, `attainable_range` |
-| Table 4: screen-then-solve at ϑ = 0 | `screening` | `screen_then_solve` |
-| Figure 4: runtimes | `benchmark` | `tq_lazy`, `bf` |
+| The attainable range as a stage of Algorithm 1 (after Theorem 5.2) | `kstar` | `orcut.tq_bound`, `attainable_range` |
+| Table 4: screen-then-solve at ϑ = 0 | `screening` | `orcut.screen`, `orcut.tq_bound` |
+| Figure 4: runtimes | `benchmark` | `orcut.tq_bound`, `orcut.balanced_forman` |
 | Figure 5: every threshold ϑ in [−2, 1] | `sweep` | `tq_general`, `bm_tlw` |
 | Code Availability | the provenance of every task | |
 
@@ -35,7 +37,8 @@ uv sync --frozen --extra experiments --extra dev      # or: pip install -e ".[ex
 uv run python -m pytest -q tests                       # the first run also compiles the Numba kernels
 ```
 
-`tests/test_tq.py` checks the bounds against orcut in integer arithmetic. `tests/test_graphs.py` checks that the
+`tests/test_tq.py` checks the bounds against orcut in integer arithmetic, and that `tq_general` and
+`orcut.tq_bound`, two implementations of the bound of the lazy measure, agree on every edge. `tests/test_graphs.py` checks that the
 generators are seeded (the same seed gives the same graph, in any process), that they sample the models they
 claim, and that the random graphs of the paper match their pinned hashes.
 
@@ -80,10 +83,8 @@ run of the commit that the paper pins.
 
 | Path | Contents |
 |---|---|
-| `tqbound/tq_lazy.py` | TQ for the lazy measure, in integer arithmetic, and BF |
 | `tqbound/tq_general.py` | TQ for one-step measures (lazy, uniform idleness, idleness w_j, degree-biased), in float64 |
 | `tqbound/attainable_range.py` | the attainable range of Theorem 5.2 |
-| `tqbound/screen.py` | screen-then-solve (Algorithm 1) for every rational threshold, with decisions in integers |
 | `tqbound/baselines.py` | BM and TLW (non-lazy measure) |
 | `experiments/graphs.py` | every graph: the registry of Tables 2 and 3, the networks of Table 4, the families of Figure 4 |
 | `experiments/steps.py` | the experiments, one function per task |

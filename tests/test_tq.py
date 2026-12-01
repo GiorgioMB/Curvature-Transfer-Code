@@ -1,6 +1,8 @@
-"""Checks of tqbound against orcut: containment in integer arithmetic for the lazy measure and containment for
-every one-step measure (Theorem 5.3), both ends equal to the curvature where Appendix B says so, the chain of
-Theorem 5.2, BF against its definition, the baselines on their grid, and screen-then-solve (Algorithm 1)."""
+"""Checks of tqbound and of the native functions of orcut that the experiments use, against orcut's exact
+curvature: containment in integer arithmetic for the lazy measure (orcut.tq_bound) and containment for every
+one-step measure (tq_general, Theorem 5.3), both ends equal to the curvature where Appendix B says so, the two
+implementations of the lazy bound agreeing, the chain of Theorem 5.2, BF against its definition, the baselines on
+their grid, and screen-then-solve (orcut.screen, Algorithm 1)."""
 import random
 
 import networkx as nx
@@ -11,9 +13,7 @@ from orcut.measures import Walk
 
 from tqbound.attainable_range import lower_and_relaxed, upper_end
 from tqbound.tq_general import tq_general
-from tqbound.tq_lazy import bf, tq_lazy
 from tqbound.baselines import bm_tlw, snap
-from tqbound.screen import screen_then_solve
 from fractions import Fraction
 
 
@@ -34,6 +34,12 @@ def _graphs(k, seed):
                           lambda: nx.random_geometric_graph(rnd.randint(15, 50), rnd.uniform(.2, .4), seed=s)])()
 
 
+def _tq(g):
+    """(L, W_up, W_lo) per edge of the bound of the lazy measure, from orcut's native backend."""
+    b = orcut.tq_bound(g)
+    return np.stack([b["L"], b["W_up"], b["W_lo"]], axis=1)
+
+
 def _violations(out, r):
     L, Wu, Wl = (out[:, c].astype(object) for c in range(3))
     num, den = r["w1_num"].astype(object), r["w1_den"].astype(object)
@@ -43,13 +49,13 @@ def _violations(out, r):
 def test_lazy_containment_in_integers():
     for G in _graphs(25, 1):
         G, g, ge, ip, ix = _graph(G)
-        assert _violations(tq_lazy(ip, ix, ge), orcut.curvature(g, exact_fraction=True)) == 0
+        assert _violations(_tq(g), orcut.curvature(g, exact_fraction=True)) == 0
 
 
 @pytest.mark.parametrize("name,G", [("K8", nx.complete_graph(8)), ("Q5", nx.hypercube_graph(5))])
 def test_both_ends_equal_kappa(name, G):
     G, g, ge, ip, ix = _graph(G)
-    out = tq_lazy(ip, ix, ge); r = orcut.curvature(g, exact_fraction=True)
+    out = _tq(g); r = orcut.curvature(g, exact_fraction=True)
     L, Wu, Wl = (out[:, c].astype(object) for c in range(3))
     num, den = r["w1_num"].astype(object), r["w1_den"].astype(object)
     assert np.all(num * L == Wu * den) and np.all(Wl * den == num * L)
@@ -58,7 +64,7 @@ def test_both_ends_equal_kappa(name, G):
 def test_lower_end_equals_kappa_without_short_cycles():
     for G in (nx.random_labeled_tree(40, seed=2), nx.cycle_graph(9)):
         G, g, ge, ip, ix = _graph(G)
-        out = tq_lazy(ip, ix, ge); r = orcut.curvature(g, exact_fraction=True)
+        out = _tq(g); r = orcut.curvature(g, exact_fraction=True)
         assert np.all(r["w1_num"].astype(object) * out[:, 0].astype(object) == out[:, 1].astype(object) * r["w1_den"].astype(object))
 
 
@@ -92,7 +98,7 @@ def test_attainable_range_chain(measure):
 
 def test_bf_matches_definition():
     G, g, ge, ip, ix = _graph(nx.karate_club_graph())
-    b = bf(ip, ix, ge)
+    b = orcut.balanced_forman(g)
     for e, (u, v) in enumerate(ge):
         a, c = G.degree(u), G.degree(v)
         if a > c:
@@ -117,12 +123,23 @@ def test_baselines_contain_and_lie_on_the_grid():
             assert not np.any(lo * den > (den - num) * D) and not np.any(up * den < (den - num) * D)
 
 
+def test_two_implementations_of_the_lazy_bound_agree():
+    """tq_general (this package, float64, any one-step measure) and orcut.tq_bound (Rust, integers) on the lazy
+    measure: the same ends on every edge, to rounding."""
+    for G in _graphs(15, 6):
+        G, g, ge, ip, ix = _graph(G)
+        o = np.empty((len(ge), 4))
+        tq_general(ip, ix, ge[:, 0].copy(), ge[:, 1].copy(), 0, 0.0, 0, o, 1)
+        b = orcut.tq_bound(g)
+        assert np.allclose(o[:, 0], b["lower"], rtol=0, atol=1e-12) and np.allclose(o[:, 1], b["upper"], rtol=0, atol=1e-12)
+
+
 def test_screen_then_solve_matches_full_evaluation():
     for G in _graphs(6, 5):
         G, g, ge, ip, ix = _graph(G)
         r = orcut.curvature(g, exact_fraction=True)
         for theta in (0, Fraction(1, 10), Fraction(-1, 5)):
-            out = screen_then_solve(g, theta)
+            out = orcut.screen(g, theta)
             a, b = Fraction(theta).numerator, Fraction(theta).denominator
             truth = b * (r["w1_den"].astype(object) - r["w1_num"].astype(object)) < a * r["w1_den"].astype(object)
             assert np.array_equal(out["below"], np.asarray(truth, bool))

@@ -26,8 +26,7 @@ import numpy as np
 import orcut
 from orcut.measures import Walk
 
-from tqbound import bf, bm_tlw, chunks_by_size, local_batch, lower_and_relaxed, screen_then_solve, snap, \
-    tq_general, tq_lazy, upper_end
+from tqbound import bm_tlw, chunks_by_size, local_batch, lower_and_relaxed, snap, tq_general, upper_end
 
 from . import graphs
 
@@ -164,7 +163,7 @@ def tightness(spec, threads, force=False):
         res[f"{b}_width"] = float(np.mean((up - lo) / D))
     res["violations"] = {b: violations(lo, up, D, num, den) for b, (lo, up) in ends.items()}
     res["recovery"] = {b: recovery((lo + up) / (2.0 * D), num, den, lo, up, D) for b, (lo, up) in ends.items()}
-    bfv = bf(ip, ix, ge)
+    bfv = orcut.balanced_forman(g, n_jobs=threads)
     neg, bneg = np.asarray(num > den, bool), bfv < -1e-12
     res["bf_wrong"] = 100 * float(np.mean(bneg != neg))
     res["bf_errors"] = {"bf_negative": int((bneg & ~neg).sum()), "bf_nonnegative": int((~bneg & neg).sum())}
@@ -354,13 +353,13 @@ def merge_measures(spec):
 # ---------------------------------------- the attainable range as a stage of Algorithm 1 (after Theorem 5.2)
 def kstar(tag, name, n, E, threads, reps, force=False):
     """Lazy measure: on the edges that TQ leaves undecided at ϑ = 0, the share that the lower end of the
-    attainable range and its relaxation without free degrees decide, and the time of TQ -> attainable range -> orcut over that
-    of TQ -> orcut (solve times; building the local graphs is not timed)."""
+    attainable range and its relaxation without free degrees decide, and the time of TQ -> attainable range ->
+    orcut over that of TQ -> orcut (solve times; building the local graphs is not timed)."""
     if done("kstar", tag) and not force:
         return load_json("kstar", tag)
     g, ge, ip, ix = build(n, E)
-    out = tq_lazy(ip, ix, ge)
-    L, Wu, Wl = out[:, 0], out[:, 1], out[:, 2]
+    b = orcut.tq_bound(g, n_jobs=threads)
+    L, Wu, Wl = b["L"], b["W_up"], b["W_lo"]
     und = np.flatnonzero(~((Wl > L) | (Wu <= L)))
     res = {"name": name, "tag": tag, "m": int(len(ge)), "undecided": int(len(und))}
     if len(und) == 0:
@@ -392,20 +391,20 @@ def kstar(tag, name, n, E, threads, reps, force=False):
 
 # ------------------------------------------------------------------------------- screening (Table 4)
 def screening(tag, name, n, E, threads, reps, force=False):
-    """Lazy measure: Algorithm 1 for {kappa < 0} against full evaluation (times are medians of reps)."""
+    """Lazy measure: Algorithm 1 for {kappa < 0} (orcut.screen, bound and solver in one pass) against full
+    evaluation, and the bound alone (orcut.tq_bound); times are medians of reps."""
     if done("screening", tag) and not force:
         return load_json("screening", tag)
     g, ge, ip, ix = build(n, E)
     orcut.curvature(g, edges=np.arange(min(5, len(ge))), n_jobs=threads)
-    tq_lazy(ip, ix, ge[:5])
     t_full, rf = median_time(lambda: orcut.curvature(g, exact_fraction=True, n_jobs=threads), reps)
-    runs = [screen_then_solve(g, 0, n_jobs=threads) for _ in range(reps)]
-    t_tq = float(np.median([r["t_bound"] for r in runs])); t_solve = float(np.median([r["t_solve"] for r in runs]))
+    t_tq, _ = median_time(lambda: orcut.tq_bound(g, n_jobs=threads), reps)
+    t_sts, r = median_time(lambda: orcut.screen(g, 0, n_jobs=threads), reps)
     truth = rf["w1_num"] > rf["w1_den"]
     res = {"name": name, "tag": tag, "n": int(n), "m": int(len(ge)), "dmax": int(np.diff(ip).max()),
-           "t_full": t_full, "t_tq": t_tq, "t_solve": t_solve, "decided": 100 * float(runs[-1]["decided"].mean()),
-           "tq_frac": 100 * t_tq / t_full, "speedup": t_full / (t_tq + t_solve),
-           "same_answer": bool(np.array_equal(runs[-1]["below"], truth)), "negative_edges": int(truth.sum())}
+           "t_full": t_full, "t_tq": t_tq, "t_screen": t_sts, "decided": 100 * float(r["decided"].mean()),
+           "tq_frac": 100 * t_tq / t_full, "speedup": t_full / t_sts,
+           "same_answer": bool(np.array_equal(r["below"], truth)), "negative_edges": int(truth.sum())}
     save("screening", tag, res)
     return res
 
@@ -484,10 +483,9 @@ def benchmark_point(family, n, threads, reps, force=False):
     nn, E = graphs.largest_component(*graphs.FAMILIES[family](n, 0))
     g, ge, ip, ix = build(nn, E)
     orcut.curvature(g, edges=np.arange(min(5, len(ge))), n_jobs=threads)
-    tq_lazy(ip, ix, ge[:5]); bf(ip, ix, ge[:5])
     t_full, _ = median_time(lambda: orcut.curvature(g, n_jobs=threads), reps)
-    t_tq, _ = median_time(lambda: tq_lazy(ip, ix, ge), reps)
-    t_bf, _ = median_time(lambda: bf(ip, ix, ge), reps)
+    t_tq, _ = median_time(lambda: orcut.tq_bound(g, n_jobs=threads), reps)
+    t_bf, _ = median_time(lambda: orcut.balanced_forman(g, n_jobs=threads), reps)
     save("benchmark", family, {"family": family, "n": int(n), "m": int(len(ge)), "t_full": t_full, "t_tq": t_tq,
                                "t_bf": t_bf}, {"n": np.array([n])}, key=key)
     return True
