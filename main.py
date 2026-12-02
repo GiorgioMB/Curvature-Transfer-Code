@@ -8,6 +8,7 @@
                                                           array, k comes from Slurm)
   python main.py forget --list L [--unsolved]             delete the outputs of the tasks of L (or of those whose
                                                           integer programs did not all finish), so that they rerun
+  python main.py status [--write rerun.txt]               the groups of tasks that need a partial or total rerun
   python main.py check [--paper submission.tex]           every task ran, the gather is current, and every key,
                                                           table and figure the manuscript reads is there
   python main.py gather                                   merge the chunks, write generated/ and figures_paper/
@@ -195,6 +196,44 @@ def unsolved(write, only=None):
     with open(write[:-4] + "-long.txt", "w") as fh:
         fh.write("".join(f"{i}\n" for i in range(len(out))))
     return len(out)
+
+
+def status(write=None):
+    """Every planned task, grouped by step and graph (and measure): done; done with integer programs that did not
+    finish (a partial rerun: task --resolve, see unsolved); started and not finished (running now, or killed); or
+    not started (both a total rerun: slurm/submit.sh). Prints the groups that need a rerun and writes every such
+    task, with its status, to ``write``."""
+    groups, rerun = {}, []
+    for lst in ("compute", "timing"):
+        p = os.path.join(TASKS, f"{lst}.txt")
+        if not os.path.exists(p):
+            continue
+        for t in read_list(p):
+            out = outputs(t)
+            graph = t[2] if t[0] in ("screening", "sweep") else t[1]
+            g = groups.setdefault((lst, t[0], graph, t[2] if t[0] == "measures" else ""), [0, 0, 0, 0, 0, 0])
+            g[0] += 1                        # planned, done, partial, unsolved programs, started, not started
+            if os.path.exists(out[0]):
+                u = int((~np.load(out[1])["solved"]).sum()) if t[0] in ("range", "measures") else 0
+                if u:
+                    g[2] += 1; g[3] += u; rerun.append((lst, "partial", u, t))
+                else:
+                    g[1] += 1
+            elif os.path.exists(out[3]):
+                g[4] += 1; rerun.append((lst, "started, not finished", 0, t))
+            else:
+                g[5] += 1; rerun.append((lst, "not started", 0, t))
+    need = [(k, v) for k, v in groups.items() if v[1] < v[0]]
+    print(f"{'list':8s} {'step':10s} {'graph':16s} {'measure':8s} {'planned':>7s} {'done':>6s} {'partial (programs)':>19s} "
+          f"{'started':>8s} {'not started':>11s}")
+    for (lst, step, graph, ms), v in need:
+        print(f"{lst:8s} {step:10s} {graph:16s} {ms:8s} {v[0]:7d} {v[1]:6d} {v[2]:8d} ({v[3]:>8,d}) {v[4]:8d} {v[5]:11d}")
+    print(f"status: {len(groups) - len(need)} of {len(groups)} groups complete; {len(rerun)} tasks need a rerun "
+          f"({sum(r[1] == 'partial' for r in rerun)} partial, {sum(r[1] != 'partial' for r in rerun)} total)")
+    if write:
+        with open(write, "w") as fh:
+            fh.write("".join(f"{lst}\t{st}\t{u}\t" + "\t".join(t) + "\n" for lst, st, u, t in rerun))
+    return rerun
 
 
 def check(paper_tex=None):
@@ -391,6 +430,7 @@ def main():
     p_forget.add_argument("--unsolved", action="store_true", help="only chunks whose integer programs did not all finish")
     p_forget.add_argument("--write", default=None, help="write the forgotten tasks to this list")
     sub.add_parser("batches").add_argument("--minutes", type=float, default=30.0, help="work per short batch")
+    sub.add_parser("status").add_argument("--write", default=None, help="the tasks that need a rerun, with their status")
     p_uns = sub.add_parser("unsolved")
     p_uns.add_argument("--write", required=True, help="the list of chunks with unsolved integer programs")
     p_uns.add_argument("--only", default=None, help="comma-separated graph names or tags")
@@ -430,6 +470,8 @@ def main():
         for lst in ("compute", "timing"):
             ns, nl = batches(os.path.join(TASKS, f"{lst}.txt"), a.minutes)
             log(f"batches: {lst}, {ns} short (tasks/{lst}-short.txt) and {nl} long (tasks/{lst}-long.txt)")
+    if a.cmd == "status":
+        status(a.write)
     if a.cmd == "unsolved":
         log(f"unsolved: {unsolved(a.write, split_names(a.only) if a.only else None)} chunks, listed in {a.write}")
     if a.cmd == "check":
