@@ -1,7 +1,7 @@
 """The generators of experiments/graphs.py. Seeded: the same seed gives the same graph, whatever was generated
 before and in a fresh process, and different seeds give different graphs. Correct: canonical simple graphs, the
 structure each model fixes, and the distribution it claims (decided on fixed seeds, so the checks are
-deterministic). Pinned: the random graphs of Tables 2 and 3 and of Figure 4 by a hash, so that a change of the
+deterministic). Pinned: the random graphs of Tables 3 and 4 and of Figure 4 by a hash, so that a change of the
 generators, or of the NumPy and Numba versions in uv.lock, shows up here before it shows up in the results."""
 import hashlib
 import json
@@ -192,7 +192,7 @@ PINNED = {   # name: (n, m, digest) in the environment of uv.lock
 
 
 def test_pinned_graphs():
-    """The random graphs of Tables 2 and 3 and the families of Figure 4 at two sizes."""
+    """The random graphs of Tables 3 and 4 and the families of Figure 4 at two sizes."""
     got = {s.name: (n, len(E), digest(n, E)) for s in G.REGISTRY if s.group == "random" for n, E in [G.load(s)]}
     for f in G.FAMILIES:
         for size in (1_000, 10_000):

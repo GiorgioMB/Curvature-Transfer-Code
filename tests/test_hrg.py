@@ -1,0 +1,190 @@
+"""Checks of experiments/hrg.py and of the hyperbolic random graphs of Section 7. The classes of the edges agree with a
+direct implementation of their definitions (Section 6). On every dominated or visibly closed edge the attainable range
+is a single point (Lemma 6.1), in integer fractions, for the non-lazy and the lazy measure, and the hidden 5-cycle of
+Figure 3 is open, with a range that is not a point. The quadrature of the limit model gives the expected degree where
+it is known in closed form, the share of typical edges that meets the condition of Theorem 6.2 (i) is c(alpha), and the
+estimates are monotone in nu. hyperbolic(zeta=1) is the model of curvature -1, and the radius at T = 1 and the graphs of
+Tables 6 to 8 are pinned."""
+import math
+import random
+
+import networkx as nx
+import numpy as np
+import pytest
+
+from experiments import graphs as G, hrg as H, steps as S
+from tqbound.attainable_range import lower_and_relaxed
+
+
+def _csr(n, E):
+    """(edges, indptr, indices) of steps.build, the order in which hrg.classify stores the classes."""
+    _, ge, ip, ix = S.build(n, np.asarray(E, np.int64).reshape(-1, 2))
+    return ge, ip, ix
+
+
+def _reference(adj, deg, a, b):
+    """(class, open pairs, pairs of U_i x U_j) of the edge (a, b), from the definitions of Section 6."""
+    i, j = (a, b) if (deg[a], a) <= (deg[b], b) else (b, a)
+    Ui, Uj = adj[i] - adj[j] - {j}, adj[j] - adj[i] - {i}
+    if not Ui or not Uj:
+        return H.DOMINATED, 0, 0
+    opened = sum(1 for x in Ui for y in Uj if y not in adj[x] and not adj[x] & adj[y] & adj[i])
+    return (H.VISIBLY_CLOSED if opened == 0 else H.OPEN), opened, len(Ui) * len(Uj)
+
+
+def _small_graphs(k, seed):
+    rnd = random.Random(seed)
+    for s in range(k):
+        yield rnd.choice([
+            lambda: nx.powerlaw_cluster_graph(rnd.randint(20, 60), rnd.randint(1, 4), rnd.uniform(0.1, 0.9), seed=s),
+            lambda: nx.watts_strogatz_graph(rnd.randint(20, 60), 6, rnd.uniform(0, 0.3), seed=s),
+            lambda: nx.random_geometric_graph(rnd.randint(20, 60), rnd.uniform(0.2, 0.4), seed=s),
+            lambda: nx.complete_bipartite_graph(rnd.randint(2, 6), rnd.randint(2, 6))])()
+
+
+def _arrays(Gx):
+    Gx = nx.convert_node_labels_to_integers(Gx)
+    return Gx.number_of_nodes(), np.array(Gx.edges(), np.int64).reshape(-1, 2)
+
+
+def _adjacency(ip, ix):
+    return [set(ix[ip[v]:ip[v + 1]].tolist()) for v in range(len(ip) - 1)]
+
+
+# ------------------------------------------------------------------------------------------------- classes
+def test_classes_match_the_definitions():
+    hyperbolic = [nx.Graph(G.hyperbolic(150, 7.0, 1.0, T, 3)[1].tolist()) for T in (0.0, 0.5)]
+    for Gx in [*_small_graphs(40, 0), *hyperbolic]:
+        ge, ip, ix = _csr(*_arrays(Gx))
+        adj, deg = _adjacency(ip, ix), np.diff(ip)
+        cls, n_open, n_pairs = H.classes(ip, ix, ge)
+        ref = [_reference(adj, deg, int(a), int(b)) for a, b in ge]
+        assert cls.tolist() == [r[0] for r in ref]
+        assert n_open.tolist() == [r[1] for r in ref] and n_pairs.tolist() == [r[2] for r in ref]
+
+
+@pytest.mark.parametrize("measure", [0.0, "lazy"])
+def test_dominated_and_visibly_closed_edges_are_determined(measure):
+    """Lemma 6.1: on these edges the relaxation without free degrees, which allows every hidden pair, has the W1 of
+    the lower end, as integer fractions."""
+    checked = 0
+    for Gx in _small_graphs(30, 1):
+        ge, ip, ix = _csr(*_arrays(Gx))
+        cls = H.classes(ip, ix, ge)[0]
+        edges = [(int(a), int(b)) for (a, b), c in zip(ge, cls) if c != H.OPEN]
+        if edges:
+            _, _, lo, hi = lower_and_relaxed(_adjacency(ip, ix), np.diff(ip), edges, measure, fractions=True)
+            assert all(lo[k, 0] * hi[k, 1] == hi[k, 0] * lo[k, 1] for k in range(len(edges)))
+            checked += len(edges)
+    assert checked > 200
+
+
+def test_the_hidden_five_cycle_is_open():
+    """Figure 3 (a): i, j, k, x, z, y_1, y_2 are 0, ..., 6. The pair (x, y_2) is at distance 2 through z, which the
+    local data of (i, j) does not list, so the edge is open, and for the lazy measure its range is not a point."""
+    n, E = 7, [(0, 1), (0, 2), (1, 2), (2, 5), (0, 3), (3, 4), (1, 5), (1, 6), (4, 6)]
+    ge, ip, ix = _csr(n, E)
+    e = next(t for t, (a, b) in enumerate(ge) if (a, b) == (0, 1))
+    assert H.classes(ip, ix, ge)[0][e] == H.OPEN
+    _, _, lo, hi = lower_and_relaxed(_adjacency(ip, ix), np.diff(ip), [(0, 1)], "lazy", fractions=True)
+    assert lo[0, 0] * hi[0, 1] > hi[0, 0] * lo[0, 1]          # the relaxation moves mass more cheaply
+
+
+# --------------------------------------------------------------------------------------------- limit model
+@pytest.mark.parametrize("alpha", [0.75, 1.0])
+def test_far_endpoint_gives_the_expected_degree_at_temperature_zero(alpha):
+    """With the upper endpoint far away, Phi is the expected degree of the lower one per unit nu,
+    2 (alpha / pi) e^{y/2} / (alpha - 1/2)."""
+    phi, _ = H.lune_measures(np.array([0.3]), np.array([1.2]), np.array([1e30]), alpha)
+    assert phi[0] == pytest.approx(2 * alpha / math.pi * math.exp(0.15) / (alpha - 0.5), rel=1e-7)
+
+
+@pytest.mark.parametrize("T", [0.5, 0.75])
+def test_far_endpoint_gives_the_expected_degree_at_positive_temperature(T):
+    """The same at T > 0: (alpha / pi) C_T e^{y/2} / (alpha - 1/2), with C_T = 2 pi T / sin(pi T) (alpha = 1)."""
+    l12, l21 = H.soft_measures(np.array([0.3]), np.array([1.2]), np.array([1e30]), 1.0, T)
+    c_t = 2 * math.pi * T / math.sin(math.pi * T)
+    assert l12[0] == pytest.approx(c_t * math.exp(0.15) / (0.5 * math.pi), rel=2e-3)
+    assert l21[0] == pytest.approx(c_t * math.exp(0.6) / (0.5 * math.pi), rel=2e-3)
+
+
+def test_the_condition_has_probability_c_alpha():
+    """Theorem 6.2 (i) by Monte Carlo, and the values and the maximum of c(alpha) that it states."""
+    for alpha in (0.75, 1.0, 1.5):
+        _, _, met, se = H.dominance_zero(alpha, [1.0], 200_000, seed=2)
+        assert abs(met - H.c_alpha(alpha)) < 5 * se
+    assert H.c_alpha(0.75) == pytest.approx(1 / 3) and H.c_alpha(1.0) == pytest.approx(1 / 3)
+    best = (2 + math.sqrt(2)) / 4
+    assert H.c_alpha(best) == pytest.approx(6 - 4 * math.sqrt(2))
+    assert all(H.c_alpha(a) <= H.c_alpha(best) for a in np.linspace(0.51, 3.0, 500))
+
+
+def test_estimates_are_monotone_in_nu():
+    """The same typical edges for every nu: D is non-increasing in nu, tends to 1 as nu -> 0, and at T = 0 is at
+    least the share of the condition, as Theorems 6.2 (iii) and 6.3 (ii) state."""
+    nus = [1e-4, 0.25, 1.0, 4.0, 16.0, 64.0]
+    d0, _, met, _ = H.dominance_zero(1.0, nus, 20_000, seed=3)
+    assert np.all(np.diff(d0) <= 0) and d0[-1] >= met and d0[0] > 0.99
+    dt, _ = H.dominance_soft(1.0, nus, 0.5, 300, seed=3)
+    assert np.all(np.diff(dt) <= 0) and dt[0] > 0.99
+
+
+def test_offsets_at_half_temperature_are_half_cauchy():
+    """At T = 1/2 the offset density is proportional to 1 / (1 + s^2): a half-Cauchy distribution, median 1."""
+    assert abs(np.median(H.offsets(0.5, 40_000, np.random.default_rng(4))) - 1) < 0.03
+
+
+# ------------------------------------------------------------------------------------------------- graphs
+def test_zeta_alpha_is_the_default():
+    assert np.array_equal(G.hyperbolic(300, 6.0, 0.8, 0.5, 4)[1], G.hyperbolic(300, 6.0, 0.8, 0.5, 4, zeta=0.8)[1])
+
+
+def test_zeta_one_is_curvature_minus_one():
+    """zeta = 1, T = 0: an edge if and only if the distance in the plane of curvature -1 is at most R, computed here
+    from the same draws; pairs within 1e-9 of the threshold may go either way."""
+    n, R, alpha = 700, 12.0, 0.75
+    rng = np.random.default_rng(9)
+    angle = rng.random(n) * (2.0 * np.pi)
+    r = np.arccosh(1.0 + rng.random(n) * (np.cosh(alpha * R) - 1.0)) / alpha
+    cosh_d = np.outer(np.cosh(r), np.cosh(r)) - np.outer(np.sinh(r), np.sinh(r)) * np.cos(angle[:, None] - angle[None, :])
+    near = np.abs(cosh_d / np.cosh(R) - 1) < 1e-9
+    want = np.triu(cosh_d <= np.cosh(R), k=1)
+    E = G.hyperbolic(n, R, alpha, 0.0, 9, zeta=1.0)[1]
+    got = np.zeros((n, n), bool); got[E[:, 0], E[:, 1]] = True
+    assert len(E) > 0 and np.array_equal(got & ~near, want & ~near)
+
+
+def test_radius_at_temperature_one():
+    """T_ONE_R gives, at T = 1, the mean degree of the graph of Table 7 at T = 0 (hrg.calibrate_radius)."""
+    zero = next(s for s in G.HRG if "temperature" in s.roles and s.T == 0)
+    assert H.calibrate_radius(10_000, 1.0, 1.0, 1, H.mean_degree(*G.load(zero))) == G.T_ONE_R
+
+
+PINNED_HRG = {   # tag: (n, m, digest) in the environment of uv.lock
+    'hrg_n10000_R18.4207_a1_T0_s1': (10000, 13663, 'bf6fb7769bbdf925'),
+    'hrg_n10000_R17.0344_a1_T0_s1': (10000, 27253, '06a6c0b1672ee7bc'),
+    'hrg_n10000_R15.6849_a1_T0_s1': (10000, 53145, '22fe564ac70e065b'),
+    'hrg_n10000_R14.2618_a1_T0_s1': (10000, 108487, '71d799761580a4ff'),
+    'hrg_n10000_R12.8755_a1_T0_s1': (10000, 215488, '2bf294b401ff5773'),
+    'hrg_n10000_R10.0505_a1_T0_s1': (10000, 840883, '5c7248f54035fbc6'),
+    'hrg_n10000_R17.0344_a0.75_T0_z1_s3': (10000, 52754, '12252bd1bfb71e67'),
+    'hrg_n10000_R15.8949_a1_T0.25_s1': (10000, 53316, 'ce12ce08563701d8'),
+    'hrg_n10000_R16.5881_a1_T0.5_s1': (10000, 53014, '77bf7d1b2873f3b0'),
+    'hrg_n10000_R18.0922_a1_T0.75_s1': (10000, 48515, 'e2d485311e1fdabc'),
+    'hrg_n10000_R20.1124_a1_T0.9_s1': (10000, 32311, 'b8b2cb9fddda0a34'),
+    'hrg_n10000_R19.9531_a1_T1_s1': (10000, 52931, '9208b03652ff7298'),
+    'hrg_n2500_R17.1805_a1_T1_s2': (2500, 10921, '4ec6b9e1fa9b2e2c'),
+    'hrg_n5000_R18.5668_a1_T1_s2': (5000, 24433, 'b89402a0882cafa3'),
+    'hrg_n10000_R19.9531_a1_T1_s2': (10000, 50795, '29a3a2f6a1732e33'),
+    'hrg_n20000_R21.3394_a1_T1_s2': (20000, 108835, 'f639c2e8517dd68d'),
+    'hrg_n800_R5.0000_a1_T0.25_s0_lcc': (800, 64250, '4fae4fa92769f0eb'),
+    'hrg_n800_R5.0000_a1_T0.75_s0_lcc': (800, 90647, '0ad3ee4fff51e439'),
+    'hrg_n800_R5.0000_a1_T1_s0_lcc': (800, 101897, 'dc1d9cc513e5f395'),
+    'hrg_n5000_R10.1029_a1_T0_s4': (5000, 202495, 'ea8c8c2f9e5c5b24'),
+    'hrg_n5000_R10.1029_a1_T0.5_s4': (5000, 307870, '349788782ff7354a'),
+}
+
+
+def test_pinned_hrg_graphs():
+    """The graphs of Tables 6 to 8."""
+    assert {s.tag: (n, len(E), G.digest(n, E)) for s in G.HRG for n, E in [G.load(s)]} == PINNED_HRG

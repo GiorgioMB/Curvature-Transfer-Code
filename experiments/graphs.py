@@ -1,12 +1,16 @@
-"""The graphs of Section 6. Every graph is undirected, simple, and restricted to its largest connected
-component; the generators are seeded, so a name always denotes the same edge set.
+"""The graphs of Section 7. Every graph is undirected and simple, and the generators are seeded, so a name always
+denotes the same edge set; the graphs of REGISTRY, LARGE and FAMILIES are restricted to their largest connected
+component.
 
-  REGISTRY   the random graphs and real networks of Tables 2 and 3 (and of the paragraph after Theorem 5.2)
-  LARGE      the networks of Table 4 and Figure 5, downloaded once into experiments/data/large/
+  REGISTRY   the random graphs and real networks of Tables 3 and 4 (and of the paragraph after Theorem 5.2)
+  LARGE      the networks of Table 5 and Figure 5, downloaded once into experiments/data/large/
   FAMILIES   the four random families of Figure 4
+  HRG        the hyperbolic random graphs of Tables 6 to 8, with every edge (the theorems of Section 6 count every
+             edge), except the small-disk ones, which are like those of Table 3
 """
 import csv
 import gzip
+import hashlib
 import io
 import math
 import os
@@ -214,16 +218,22 @@ def random_regular(n, d, seed=0):
     return n, np.stack((keys // n, keys % n), axis=1)
 
 
-def hyperbolic(n, R, alpha, T, seed=0):
+def hyperbolic(n, R, alpha, T, seed=0, zeta=None):
     """Native hyperbolic random graph (Krioukov et al.): uniform angles, cosh(alpha r) uniform in
-    [1, cosh(alpha R)], and edges with probability 1 / (1 + exp((d - R) / 2T)) (T = 0: d <= R). Pairs are
-    drawn in tiles of the upper triangle, one random stream per tile, so the tile size is fixed."""
+    [1, cosh(alpha R)], and edges with probability 1 / (1 + exp((d - R) / 2T)) (T = 0: d <= R), where d is the
+    distance in the hyperbolic plane of curvature -zeta^2. The default zeta = alpha is the parametrization of Table 3,
+    with power-law exponent 3; zeta = 1 is the model of Section 6, with exponent 2 alpha + 1. Pairs are drawn in
+    tiles of the upper triangle, one random stream per tile, so the tile size is fixed."""
     rng = np.random.default_rng(seed)
     angle = rng.random(n) * (2.0 * np.pi)
     cos_t, sin_t = np.cos(angle), np.sin(angle)
     cR = np.cosh(alpha * R)
     ca = 1.0 + rng.random(n) * (cR - 1.0)                     # cosh(alpha r)
     sa = np.sinh(np.arccosh(ca))
+    z = alpha
+    if zeta is not None and zeta != alpha:                    # cosh and sinh of zeta r, the radii unchanged
+        r = np.arccosh(ca) / alpha
+        z, cR, ca, sa = zeta, np.cosh(zeta * R), np.cosh(zeta * r), np.sinh(zeta * r)
     bs = max(128, int(math.ceil(n / 8)))
     parts = []
     for i0 in range(0, n, bs):
@@ -234,7 +244,7 @@ def hyperbolic(n, R, alpha, T, seed=0):
             if T <= 0.0:
                 mask = cosh_ad <= cR
             else:
-                p = 1.0 / (1.0 + np.exp((np.arccosh(np.maximum(1.0, cosh_ad)) / alpha - R) / (2.0 * T)))
+                p = 1.0 / (1.0 + np.exp((np.arccosh(np.maximum(1.0, cosh_ad)) / z - R) / (2.0 * T)))
                 tile = np.random.default_rng(np.uint64((seed ^ 0x9E3779B97F4A7C15) + i0 * 13091204281 + j0 * 334214459))
                 mask = tile.random(size=p.shape) < p
             ii, jj = np.nonzero(np.triu(mask, k=1) if i0 == j0 else mask)
@@ -264,7 +274,7 @@ def largest_component(n, edges):
     return len(keep), e[(e[:, 0] >= 0) & (e[:, 1] >= 0)]
 
 
-# ------------------------------------------------------------------------ the graphs of Tables 2 and 3
+# ------------------------------------------------------------------------ the graphs of Tables 3 and 4
 def edgelist(name):
     """A network of experiments/data: one edge "u,v" per line; other lines are skipped."""
     edges = []
@@ -286,7 +296,7 @@ class Spec:
     tag: str                                      # file name in results/
     group: str                                    # random | real
     make: Callable = field(compare=False, repr=False)   # seed -> (n, edges)
-    prose: str = ""                               # LaTeX name in Table 2 (default: name)
+    prose: str = ""                               # LaTeX name in Table 3 (default: name)
 
 
 def _random(name, tag, make, prose):
@@ -344,11 +354,90 @@ def specs(only=None, quick=False):
 
 
 def load(spec):
-    """(n, edges) of the largest connected component of a registry graph."""
+    """(n, edges) of a graph of REGISTRY or HRG: the largest connected component of a registry graph, and for an HRG
+    every edge (or its largest component, with whole = False)."""
+    if isinstance(spec, HRGSpec):
+        n, E = hyperbolic(spec.n, spec.R, spec.alpha, spec.T, spec.seed, spec.zeta)
+        return (n, E) if spec.whole else largest_component(n, E)
     return largest_component(*spec.make(0))
 
 
-# ---------------------------------------------------------------- the networks of Table 4 and Figure 5
+def digest(n, E):
+    """A short hash of a graph, by which tests/ pin the random graphs."""
+    return hashlib.sha256(np.int64(n).tobytes() + np.ascontiguousarray(E, np.int64).tobytes()).hexdigest()[:16]
+
+
+# --------------------------------------------------------------- the hyperbolic random graphs of Section 7
+@dataclass(frozen=True)
+class HRGSpec:
+    """A graph hyperbolic(n, R, alpha, T, seed, zeta) of Tables 6 to 8."""
+    name: str                                     # name in the results
+    tag: str                                      # file name in results/
+    n: int
+    R: float
+    alpha: float
+    T: float
+    seed: int
+    zeta: float | None = None                     # curvature -zeta^2; None: zeta = alpha, as in Table 3
+    whole: bool = True                            # every edge; False: the largest connected component
+    roles: tuple = ()                             # its rows: density, temperature, growth, small disk, large disk
+    attainable: bool = False                      # its table reports the attainable range of every edge
+    group: str = "hrg"
+
+    @property
+    def nu(self):
+        """The density nu of R = 2 log(n / nu)."""
+        return self.n * math.exp(-self.R / 2)
+
+
+NU0 = 3.927                       # T = 0, alpha = 1: mean degree 10 in the limit model
+T_ONE_R = 19.953125               # T = 1: the R of n = 10,000 with the mean degree of T = 0 (hrg.calibrate_radius)
+NU_ONE = 10_000 * math.exp(-T_ONE_R / 2)
+
+
+def nu_at(T):
+    """The density with the mean degree of the limit model at T = 0: C_T nu = C_0 NU0, C_T = 2 pi T / sin(pi T)."""
+    return NU0 if T == 0 else NU0 * math.sin(math.pi * T) / (math.pi * T)
+
+
+def _hrg7(n=10_000, nu=None, R=None, T=0.0, alpha=1.0, zeta=None, seed=1, whole=True, roles=(), attainable=False):
+    R = 2 * math.log(n / nu) if R is None else R
+    z = "" if zeta is None else f", zeta {zeta:g}"
+    name = f"HRG({n}, {R:.4f}, {alpha:g}, {T:g}{z}, seed {seed}{'' if whole else ', largest component'})"
+    tag = f"hrg_n{n}_R{R:.4f}_a{alpha:g}_T{T:g}{'' if zeta is None else f'_z{zeta:g}'}_s{seed}{'' if whole else '_lcc'}"
+    return HRGSpec(name, tag, n, R, alpha, T, seed, zeta, whole, roles, attainable)
+
+
+HRG = [
+    *[_hrg7(nu=nu, roles=("density", "temperature") if nu == NU0 else ("density",), attainable=nu == NU0)
+      for nu in (1.0, 2.0, NU0, 8.0, 16.0, 65.7)],                                  # Table 6, and T = 0 of Table 7
+    _hrg7(nu=2.0, alpha=0.75, zeta=1.0, seed=3, roles=("density",)),                # Table 6: alpha = 3/4
+    *[_hrg7(nu=nu_at(T), T=T, roles=("temperature",), attainable=True) for T in (0.25, 0.5, 0.75, 0.9)],   # Table 7
+    _hrg7(R=T_ONE_R, T=1.0, roles=("temperature",), attainable=True),
+    *[_hrg7(n=n, R=2 * math.log(n / NU_ONE), T=1.0, seed=2, roles=("growth",)) for n in (2_500, 5_000, 10_000, 20_000)],
+    *[_hrg7(n=800, R=5.0, T=T, seed=0, whole=False, roles=("small disk",), attainable=True) for T in (0.25, 0.75, 1.0)],
+    *[_hrg7(n=5_000, nu=32.0, T=T, seed=4, roles=("large disk",)) for T in (0.0, 0.5)],
+]
+SMALL_DISK = {0.0: "HRG(800, 5.0, 1.0, 0.0)", 0.5: "HRG(800, 5.0, 1.0, 0.5)"}   # the HRGs of Table 3, by T
+HRG_QUICK = [_hrg7(n=2_000, nu=NU0, roles=("temperature",), attainable=True),        # --quick: a smoke run
+             _hrg7(n=2_000, nu=nu_at(0.5), T=0.5, roles=("temperature",), attainable=True)]
+assert len({s.tag for s in HRG + HRG_QUICK + REGISTRY}) == len(HRG) + len(HRG_QUICK) + len(REGISTRY), "duplicate tag"
+
+
+def hrg_specs(quick=False):
+    """The graphs that Section 7 classifies: those of HRG and the two HRGs of Table 3 (--quick: HRG_QUICK)."""
+    return list(HRG_QUICK) if quick else HRG + specs(list(SMALL_DISK.values()))
+
+
+def spec(tag):
+    """The entry of REGISTRY or HRG with this tag or name."""
+    for s in REGISTRY + HRG + HRG_QUICK:
+        if tag in (s.tag, s.name):
+            return s
+    raise SystemExit(f"unknown graph: {tag}")
+
+
+# ---------------------------------------------------------------- the networks of Table 5 and Figure 5
 SNAP, GH = "https://snap.stanford.edu/data/", "https://raw.githubusercontent.com/"
 MUSAE, GNN = GH + "benedekrozemberczki/MUSAE/master/input/edges/", GH + "shchur/gnn-benchmark/master/data/npz/"
 
@@ -380,7 +469,7 @@ LARGE = [  # by number of edges; source: the citation key of the paper
     LargeSpec("Epinions", "soc_epinions1", SNAP + "soc-Epinions1.txt.gz", "snap", 400_000),   # richardson_trust_2003
     LargeSpec("Amazon", "com_amazon", SNAP + "bigdata/communities/com-amazon.ungraph.txt.gz", "snap", 900_000),  # yang_defining_2012
     LargeSpec("DBLP", "com_dblp", SNAP + "bigdata/communities/com-dblp.ungraph.txt.gz", "snap", 1_000_000),      # yang_defining_2012
-    # larger networks, in Table 4 only: Figure 5 solves the undecided edges at 183 thresholds and bounds
+    # larger networks, in Table 5 only: Figure 5 solves the undecided edges at 183 thresholds and bounds
     LargeSpec("Youtube", "com_youtube", SNAP + "bigdata/communities/com-youtube.ungraph.txt.gz", "snap", 2_800_000, False),  # yang_defining_2012
     LargeSpec("Wiki-Talk", "wiki_talk", SNAP + "wiki-Talk.txt.gz", "snap", 4_000_000, False),      # leskovec_signed_2010
     LargeSpec("Skitter", "as_skitter", SNAP + "as-skitter.txt.gz", "snap", 10_500_000, False),     # leskovec_graphs_2005

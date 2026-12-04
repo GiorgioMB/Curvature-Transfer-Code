@@ -1,12 +1,12 @@
-"""The experiments of Section 6, one function per task (main.py plans and runs them).
+"""The experiments of Section 7, one function per task (main.py plans and runs them).
 
-  tightness  (graph)                  non-lazy measure: reference curvature, TQ, BM, TLW and BF  Tables 2, 3
-  range      (graph, chunk)           non-lazy measure: the attainable range of Theorem 5.2      Table 2
+  tightness  (graph)                  non-lazy measure: reference curvature, TQ, BM, TLW and BF  Tables 3, 4
+  range      (graph, chunk)           non-lazy measure: the attainable range of Theorem 5.2      Table 3
   measures   (graph, measure, chunk)  lazy, idleness 1/2 (Corollary 5.4), degree-biased walk:
-                                      TQ and the attainable range                                Tables 6, 7
+                                      TQ and the attainable range                                Tables 10, 11
   kstar      (graph)                  lazy measure: the attainable range as a stage of Algorithm 1
                                                                                                  after Theorem 5.2
-  screening  (network)                lazy measure: Algorithm 1 at ϑ = 0, against full evaluation       Table 4
+  screening  (network)                lazy measure: Algorithm 1 at ϑ = 0, against full evaluation       Table 5
   sweep      (network)                non-lazy measure: Algorithm 1 at every threshold in [-2, 1]       Figure 5
   benchmark  (family, size)           lazy measure: times of full evaluation, TQ, and BF                Figure 4
 
@@ -107,9 +107,9 @@ def violations(lo_n, up_n, D, num, den):
     return int(np.sum((lo_n * den > (den - num) * D) | (up_n * den < (den - num) * D)))
 
 
-# ----------------------------------------------------------------------------- tightness (Tables 2, 3)
+# ----------------------------------------------------------------------------- tightness (Tables 3, 4)
 def recovery(score, num, den, lo_n=None, up_n=None, D=None, qs=(1, 5, 10)):
-    """Table 3. For the q% most negatively (bottom) and most positively (top) curved edges: the share recovered by
+    """Table 4. For the q% most negatively (bottom) and most positively (top) curved edges: the share recovered by
     ranking the edges on ``score``. For an interval [lo_n/D, up_n/D] also: the share it decides given the threshold
     (bottom: upper end at most the q-quantile of kappa; top: lower end at least the (100-q)-quantile), the share of
     all edges whose side of the threshold it decides, and its mean width on the q% edges. Decisions compare
@@ -141,7 +141,7 @@ def recovery(score, num, den, lo_n=None, up_n=None, D=None, qs=(1, 5, 10)):
 
 def tightness(spec, threads, force=False):
     """Non-lazy measure: the share of edges whose sign each bound settles, the mean width, the violations
-    (checked in integers against orcut), the most curved edges of Table 3, and the share of edges on which the
+    (checked in integers against orcut), the most curved edges of Table 4, and the share of edges on which the
     sign of BF differs from that of kappa. BF is rational with denominator at most d_i d_j gamma_max, so its
     values above -1e-12 are nonnegative."""
     if done("tightness", spec.tag) and not force:
@@ -174,7 +174,7 @@ def tightness(spec, threads, force=False):
     return res
 
 
-# ---------------------------------------------------------------------------- attainable range (Table 2)
+# ---------------------------------------------------------------------------- attainable range (Table 3)
 MILP_LIMIT, MILP_BUDGET = 1800.0, 18000.0   # seconds per integer program, and of integer programs per task
 DEGREE_TOL = 1e-6   # HiGHS meets the constraints to 1e-7 and integrality to 1e-6: the chain tolerance for the
                     # degree-biased walk, the one measure evaluated in floating point (1e-9 for the others)
@@ -410,7 +410,7 @@ def kstar(tag, name, n, E, threads, reps, force=False):
     return res
 
 
-# ------------------------------------------------------------------------------- screening (Table 4)
+# ------------------------------------------------------------------------------- screening (Table 5)
 def screening(tag, name, n, E, threads, reps, force=False):
     """Lazy measure: Algorithm 1 for {kappa < 0} (orcut.screen, bound and solver in one pass) against full
     evaluation, and the bound alone (orcut.tq_bound); times are medians of reps."""

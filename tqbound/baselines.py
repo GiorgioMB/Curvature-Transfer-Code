@@ -1,5 +1,5 @@
 """Published combinatorial bounds on the non-lazy Ollivier-Ricci curvature (mu_u uniform on N(u)), the
-baselines of Tables 2 and 3 and Figure 5. With a = min(d_i, d_j), b = max(d_i, d_j), t the triangles on
+baselines of Tables 3 and 4 and Figure 5. With a = min(d_i, d_j), b = max(d_i, d_j), t the triangles on
 (i, j), and K = 1 - 1/a - 1/b:
 
   BM   Bhattacharya and Mukherjee: the lower bound of Jost and Liu with the matching term M/b, M the

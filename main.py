@@ -1,6 +1,7 @@
-"""The experiments of the paper (Section 6), as independent tasks for Slurm job arrays.
+"""The experiments of the paper (Section 7), as independent tasks for Slurm job arrays.
 
-  python main.py plan [--quick] [--only ...]             write tasks/compute.txt and tasks/timing.txt
+  python main.py plan [--quick] [--only ...] [--hrg H]   write tasks/compute.txt and tasks/timing.txt; H: with (the
+                                                          default), without or only the hyperbolic random graphs
   python main.py task --list tasks/compute.txt --index 7  run one task
   python main.py batches [--minutes 30]                   group the tasks without output into batches of about
                                                           30 minutes, and the longer tasks one per batch
@@ -12,15 +13,16 @@
   python main.py check [--paper submission.tex]           every task ran, the gather is current, and every key,
                                                           table and figure the manuscript reads is there
   python main.py gather                                   merge the chunks, write generated/ and figures_paper/
-  python main.py all [--quick]                            plan, run every task in this process, gather
+  python main.py all [--quick] [--hrg H]                  plan, run every task in this process, gather
   python main.py warmup                                   compile the kernels once, before the arrays
-  python main.py download [--quick]                       fetch the networks of Table 4 (needs internet)
+  python main.py download [--quick]                       fetch the networks of Table 5 (needs internet)
 
 Compute tasks are throughput; timing tasks are those whose times the paper reports, run on dedicated nodes.
 Each job of an array runs a batch of tasks, about half an hour of work. Every task resumes (its output is kept
 unless --force, or until forget deletes it) and records its provenance in results/_tasks/
 (times, cores, memory, node, processor, cluster, Slurm ids, versions), which feeds the code availability
-statement. experiments/steps.py says what each task computes.
+statement. experiments/steps.py says what each task computes, and experiments/hrg.py what the tasks of the hyperbolic
+random graphs of Section 7 compute (Tables 6 to 8).
 """
 import argparse
 import glob
@@ -35,7 +37,7 @@ import time
 import numba
 import numpy as np
 
-from experiments import graphs, paper, steps as S
+from experiments import graphs, hrg as H, paper, steps as S
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TASKS = os.path.join(ROOT, "tasks")
@@ -48,24 +50,28 @@ def log(*a):
 
 # ----------------------------------------------------------------------------------------------- plan
 def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, measures_chunk_edges=500,
-         measures_max_edges=10_000, sizes=None):
-    """Write the task lists, one tab-separated task per line; returns their lengths."""
+         measures_max_edges=10_000, sizes=None, hrg="with"):
+    """Write the task lists, one tab-separated task per line; returns their lengths. hrg: plan the hyperbolic
+    random graphs of Section 7 with the rest ("with"), leave them out ("without"), or plan them alone ("only")."""
     compute, timing = [], []
-    for s in graphs.specs(only, quick):
-        m = len(graphs.load(s)[1])
-        compute.append(("tightness", s.tag))
-        if not range_max_edges or m <= range_max_edges:
-            K = max(1, math.ceil(m / range_chunk_edges))
-            compute += [("range", s.tag, str(c), str(K)) for c in range(K)]
-        if m <= measures_max_edges:
-            K = max(1, math.ceil(m / measures_chunk_edges))
-            compute += [("measures", s.tag, name, str(c), str(K)) for name, _, _ in S.MEASURES for c in range(K)]
-        timing.append(("kstar", s.tag))
-    nets = [("large", s.tag) for s in graphs.large_specs(quick)]
-    nets += [] if quick else [("registry", s.tag) for s in graphs.specs(["PubMed", "Arxiv"])]
-    swept = [t for t in nets if t[0] == "registry" or next(s for s in graphs.LARGE if s.tag == t[1]).sweep]
-    timing += [("screening", *t) for t in nets] + [("sweep", *t) for t in swept]
-    timing += [("benchmark", f, str(n)) for f in graphs.FAMILIES for n in sizes or (BENCH_SIZES_QUICK if quick else BENCH_SIZES)]
+    if hrg != "only":
+        for s in graphs.specs(only, quick):
+            m = len(graphs.load(s)[1])
+            compute.append(("tightness", s.tag))
+            if not range_max_edges or m <= range_max_edges:
+                K = max(1, math.ceil(m / range_chunk_edges))
+                compute += [("range", s.tag, str(c), str(K)) for c in range(K)]
+            if m <= measures_max_edges:
+                K = max(1, math.ceil(m / measures_chunk_edges))
+                compute += [("measures", s.tag, name, str(c), str(K)) for name, _, _ in S.MEASURES for c in range(K)]
+            timing.append(("kstar", s.tag))
+        nets = [("large", s.tag) for s in graphs.large_specs(quick)]
+        nets += [] if quick else [("registry", s.tag) for s in graphs.specs(["PubMed", "Arxiv"])]
+        swept = [t for t in nets if t[0] == "registry" or next(s for s in graphs.LARGE if s.tag == t[1]).sweep]
+        timing += [("screening", *t) for t in nets] + [("sweep", *t) for t in swept]
+        timing += [("benchmark", f, str(n)) for f in graphs.FAMILIES for n in sizes or (BENCH_SIZES_QUICK if quick else BENCH_SIZES)]
+    if hrg != "without":
+        compute += hrg_tasks(quick, range_chunk_edges, registry_ranges=hrg == "only")
     os.makedirs(TASKS, exist_ok=True)
     for name, lst in (("compute", compute), ("timing", timing)):
         with open(os.path.join(TASKS, f"{name}.txt"), "w") as fh:
@@ -73,8 +79,21 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
     with open(os.path.join(TASKS, "plan.json"), "w") as fh:
         json.dump({"quick": quick, "only": only, "range_chunk_edges": range_chunk_edges, "range_max_edges": range_max_edges,
                    "measures_chunk_edges": measures_chunk_edges, "measures_max_edges": measures_max_edges,
-                   "sizes": sizes}, fh, indent=1)
+                   "sizes": sizes, "hrg": hrg}, fh, indent=1)
     return len(compute), len(timing)
+
+
+def hrg_tasks(quick=False, range_chunk_edges=500, registry_ranges=False):
+    """The tasks of Section 7: the classes of every graph of graphs.hrg_specs, the attainable range of those whose
+    table reports it (with registry_ranges, also of the two HRGs of Table 3, which --hrg only needs), and the
+    limit model."""
+    out = []
+    for s in graphs.hrg_specs(quick):
+        out.append(("hrg", s.tag))
+        if getattr(s, "attainable", False) or (registry_ranges and s.group == "random"):
+            K = max(1, math.ceil(len(graphs.load(s)[1]) / range_chunk_edges))
+            out += [("range", s.tag, str(c), str(K)) for c in range(K)]
+    return out + [("hrglimit", p["key"], str(p["samples"])) for p in H.limit_points(quick)]
 
 
 def read_list(path):
@@ -84,11 +103,11 @@ def read_list(path):
 
 # -------------------------------------------------------------------------------------------- one task
 def _spec(tag):
-    return graphs.specs([tag])[0]
+    return graphs.spec(tag)
 
 
 def _network(src, tag):
-    """(name, (n, edges)) of a network of Table 4: from LARGE, or a registry graph."""
+    """(name, (n, edges)) of a network of Table 5: from LARGE, or a registry graph."""
     if src == "large":
         s = next(s for s in graphs.LARGE if s.tag == tag)
         return s.name, graphs.load_large(s)
@@ -127,7 +146,7 @@ def forget(task_list, unsolved=False, write=None):
 
 # Estimated seconds of a task never run before (a task that started and did not finish counts as long)
 DEFAULT_SECONDS = {"tightness": 60, "range": 600, "measures": 300, "kstar": 300, "benchmark": 300,
-                   "screening": 7200, "sweep": 7200}
+                   "screening": 7200, "sweep": 7200, "hrg": 120, "hrglimit": 600}
 
 
 def _marker(t):
@@ -302,6 +321,10 @@ def _dispatch(t, threads, reps, limit, budget, force, resolve=False):
         return S.measures_chunk(_spec(t[1]), t[2], int(t[3]), int(t[4]), threads, limit, budget, force, resolve)
     if step == "benchmark":
         return S.benchmark_point(t[1], int(t[2]), threads, reps, force)
+    if step == "hrg":
+        return H.classify(_spec(t[1]), force)
+    if step == "hrglimit":
+        return H.limit(t[1], int(t[2]), force)
     if step not in ("tightness", "kstar", "screening", "sweep"):
         raise ValueError(f"unknown task {t}")
     tag = t[-1]
@@ -360,6 +383,10 @@ def run(task_list, index, threads, reps=5, limit=S.MILP_LIMIT, budget=S.MILP_BUD
 def gather():
     for s in graphs.REGISTRY:
         S.merge_range(s); S.merge_measures(s)
+    for s in graphs.HRG + graphs.HRG_QUICK:
+        S.merge_range(s)
+    for s in graphs.hrg_specs() + graphs.hrg_specs(quick=True):
+        H.check(s)
     for f in graphs.FAMILIES:
         S.merge_benchmark(f)
     return paper.write()
@@ -368,7 +395,7 @@ def gather():
 def warmup():
     """Compile every kernel on a small graph, so that the tasks share the numba cache instead of racing."""
     from tqbound import bm_tlw, lower_and_relaxed, upper_end
-    graphs.warmup()
+    graphs.warmup(); H.warmup()
     n, E = graphs.barabasi_albert(60, 3, 1)
     g, ge, ip, ix = S.build(n, np.array(E, np.int64))
     bm_tlw(ip, ix, ge)
@@ -381,7 +408,7 @@ def warmup():
 
 
 def download(quick=False):
-    """Fetch the raw files of the networks of Table 4; the first task that loads one parses and caches it."""
+    """Fetch the raw files of the networks of Table 5; the first task that loads one parses and caches it."""
     for s in graphs.large_specs(quick):
         print(f"{s.name}: {os.path.getsize(graphs.fetch_large(s)) / 1e6:.0f} MB", flush=True)
 
@@ -411,6 +438,8 @@ def main():
         p.add_argument("--measures-chunk-edges", type=int, default=500)
         p.add_argument("--measures-max-edges", type=int, default=10_000)
         p.add_argument("--sizes", default=None, help="comma-separated sizes of the runtime benchmark")
+        p.add_argument("--hrg", choices=("with", "without", "only"), default="with",
+                       help="the hyperbolic random graphs of Section 7: with the rest, without them, or only them")
     p_task.add_argument("--list", required=True)
     p_task.add_argument("--index", type=int, default=None, help="run this one task")
     p_task.add_argument("--batches", default=None, help="a batch file of python main.py batches")
@@ -441,7 +470,8 @@ def main():
 
     if a.cmd in ("plan", "all"):
         nc, nt = plan(a.quick, split_names(a.only) if a.only else None, a.range_chunk_edges, a.range_max_edges or None,
-                      a.measures_chunk_edges, a.measures_max_edges, [int(x) for x in a.sizes.split(",")] if a.sizes else None)
+                      a.measures_chunk_edges, a.measures_max_edges, [int(x) for x in a.sizes.split(",")] if a.sizes else None,
+                      a.hrg)
         log(f"plan: {nc} compute tasks (tasks/compute.txt), {nt} timing tasks (tasks/timing.txt)")
     if a.cmd in ("task", "all"):
         th = a.threads or int(os.environ.get("SLURM_CPUS_PER_TASK", 0)) or numba.get_num_threads()

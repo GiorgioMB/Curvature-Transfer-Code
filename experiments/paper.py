@@ -44,6 +44,16 @@ def fint(x):
     return f"{int(x):,}"
 
 
+def fnum(x):
+    """An integer with {,} between thousands, which reads the same in text and in math."""
+    return f"{int(x):,}".replace(",", "{,}")
+
+
+def fpct(x):
+    """A percentage: one decimal, two below 1."""
+    return f"{x:.1f}" if x >= 1 or x == 0 else f"{x:.2f}"
+
+
 def fsec(x):
     return f"{x:.2f}" if x < 10 else f"{x:.1f}" if x < 100 else f"{x:.0f}"
 
@@ -125,7 +135,7 @@ def build():
     order = {s.tag: t for t, s in enumerate(graphs.REGISTRY)}
     prose = {s.tag: (s.prose or s.name) for s in graphs.REGISTRY}
 
-    # ---- Table 2: tightness and the attainable range (non-lazy measure), and the sign errors of BF
+    # ---- Table 3: tightness and the attainable range (non-lazy measure), and the sign errors of BF
     tight = sorted(_all("tightness"), key=lambda r: order.get(r["tag"], 999))
     rng = {r["tag"]: r for r in _all("range")}
     problems += [f"tightness {r['name']}: violations {r['violations']}" for r in tight if any(r["violations"].values())]
@@ -150,7 +160,7 @@ def build():
             keys.update(BFWrongMin=f1(min(r["bf_wrong"] for r in bfs)), BFWrongMax=f1(max(r["bf_wrong"] for r in bfs)),
                         BFErrCount=fint(neg + nonneg), BFErrNonneg=fint(nonneg))
         index.append("NumSynthetic, NumReal, NumGraphs, TQSign*, BMSign*, TLWSign*, BFWrong*: results/tightness, the "
-                     "non-lazy measure on the graphs of Table 2; sign = share of edges whose sign the interval settles, "
+                     "non-lazy measure on the graphs of Table 3; sign = share of edges whose sign the interval settles, "
                      "decided in integers on the grid 1/(d_i d_j); BFWrong = share of edges on which BF < 0 and "
                      "kappa < 0 disagree; BFErrCount = number of such edges, BFErrNonneg = those with BF >= 0 > kappa")
     comp = [rng[r["tag"]] for r in tight if r["tag"] in rng and rng[r["tag"]]["complete"]]
@@ -188,11 +198,11 @@ def build():
                             + "; ".join(clauses) + ".") if clauses else ""             # a sentence, or nothing
     if plan_.get("measures_max_edges"):
         keys["MeasMaxEdges"] = fint(plan_["measures_max_edges"])
-    index.append("RangeMissing: why Table 2 lacks the attainable range of some graphs (the plan's range_max_edges, and "
+    index.append("RangeMissing: why Table 3 lacks the attainable range of some graphs (the plan's range_max_edges, and "
                  "the longest time per integer program in the provenance, else MILP_LIMIT of experiments/steps.py); "
                  "MeasMaxEdges: the plan's measures_max_edges")
 
-    # ---- Table 3: the most curved edges (non-lazy measure, the graphs of Table 2), with the ranking of BF
+    # ---- Table 4: the most curved edges (non-lazy measure, the graphs of Table 3), with the ranking of BF
     rec = [r for r in tight if "recovery" in r]      # results from before this experiment lack it
     if rec:
         qs = ("1", "5", "10")
@@ -225,7 +235,7 @@ def build():
         keys["RecBotBaseGraphs"] = _join(base) if base else "no graph"
         index.append(f"RecoveryRows, RecTopTQMin, RecTopBaseMax, RecBotTQMax, RecRankRows, RecAllTQ*, RecBotBaseGraphs: "
                      f"the q% most negatively and most positively curved edges (non-lazy measure), mean over the "
-                     f"{len(rec)} graphs of Table 2 of the share each bound decides given the threshold, of the share "
+                     f"{len(rec)} graphs of Table 3 of the share each bound decides given the threshold, of the share "
                      f"recovered by ranking on the midpoint of the interval (BF: on BF), and of the share of all edges "
                      f"decided at that threshold; RecBotWidth*: the mean width of TQ on the most negative q% (TQWidthMean: "
                      f"on all edges); RecBotBaseGraphs: the graphs on which BM or TLW decide any of the most negative "
@@ -246,7 +256,7 @@ def build():
                      f"between the 1% and 99% quantiles of kappa), SweepTQSpeedMin (smallest measured speedup): "
                      f"results/sweep, {len(sw)} networks")
 
-    # ---- the other measures (after Table 2; Tables 6 and 7)
+    # ---- the other measures (after Table 3; Tables 10 and 11)
     meas = sorted(_all("measures"), key=lambda r: order.get(r["tag"], 999))
     if meas:
         gl, gh, sg = [], [], []
@@ -292,7 +302,7 @@ def build():
                      "TQ -> attainable range -> orcut over that of TQ -> orcut (solve times; building the local graphs is "
                      "not counted, which favors this stage) (results/kstar)")
 
-    # ---- Table 4: screen-then-solve
+    # ---- Table 5: screen-then-solve
     scr = sorted(_all("screening"), key=lambda r: r["m"])
     problems += [f"screening {r['name']}: the answer differs from full evaluation" for r in scr if not r["same_answer"]]
     if scr:
@@ -309,7 +319,134 @@ def build():
 
     ck, cidx, cprob = compute_keys()
     keys.update(ck); index += cidx; problems += cprob
+    _hrg(keys, rows, index, problems)
     return keys, rows, index, problems
+
+
+# ---- Tables 6 to 8: the hyperbolic random graphs of Section 7 (experiments/hrg.py)
+_T_NAMES = {0.0: "Zero", 0.25: "Quarter", 0.5: "Half", 0.75: "ThreeQ", 0.9: "NineT", 1.0: "One"}
+_FRACTIONS = {0.75: "3/4"}
+
+
+def _hrg(keys, rows, index, problems):
+    """The keys of Tables 6 to 8, from results/hrg, hrglimit, range and hrgcheck; none before the classes exist."""
+    cls = {r["tag"]: r for r in _all("hrg")}
+    lim = {r["key"]: r for r in _all("hrglimit")}
+    rng = {r["tag"]: r for r in _all("range")}
+    problems += [f"hrg {r['name']}: {r['violations']} dominated or visibly closed edges with a relaxation above the "
+                 "lower end (Lemma 6.1)" for r in _all("hrgcheck") if r["violations"]]
+    problems += [f"hrglimit {r['key']}: the condition of Theorem 6.2 (i) holds on {r['condition']:.5f} of the typical "
+                 f"edges, more than 5 standard errors from c(alpha) = {r['c_alpha']:.5f}"
+                 for r in lim.values() if "condition" in r and abs(r["condition"] - r["c_alpha"]) > 5 * r["condition_se"]]
+    if not cls:
+        return
+
+    def share(c, k):
+        return fpct(100 * c[k])
+
+    def limit_value(s):                          # D_0 or D_T at the density of s, or None
+        r = lim.get(f"a{s.alpha:g}_T{s.T:g}") or lim.get(f"quick_a{s.alpha:g}_T{s.T:g}")
+        return None if r is None or s.T >= 1 else r["D"][min(range(len(r["nus"])), key=lambda t: abs(r["nus"][t] - s.nu))]
+
+    def limit_cell(s):
+        v = limit_value(s)
+        return "--" if v is None else fpct(100 * v)
+
+    def attainable(tag):                         # share of edges whose attainable range is a point, mean width
+        g = rng.get(tag)
+        return (fpct(100 * (1 - g["positive_width"] / g["m"])), fw(g["range_width"])) if g and g["complete"] else ("--", "--")
+
+    pool = [s for s in graphs.HRG if s.tag in cls] or [s for s in graphs.HRG_QUICK if s.tag in cls]   # or a smoke run
+
+    def graphs_of(role):
+        return [s for s in pool if role in s.roles]
+
+    # Table 6: density at T = 0, alpha = 1 by increasing nu, then alpha = 3/4
+    dens = sorted(graphs_of("density"), key=lambda s: (s.alpha != 1, s.nu))
+    rows["HRGDensityRows"] = "\n".join(
+        (f"$\\nu={s.nu:.4g}$" if s.alpha == 1 else f"$\\alpha={_FRACTIONS.get(s.alpha, f'{s.alpha:g}')}$, $\\nu={s.nu:.4g}$")
+        + f" & {f1(cls[s.tag]['mean_degree'])} & {limit_cell(s)} & {share(cls[s.tag], 'dominated')} & "
+        f"{share(cls[s.tag], 'visibly_closed')} & {share(cls[s.tag], 'open')} \\\\" for s in dens)
+    for key, group in (("HRGDensityMaxDev", [s for s in dens if s.alpha == 1]), ("HRGAlphaDev", [s for s in dens if s.alpha != 1])):
+        dev = [abs(cls[s.tag]["dominated"] - limit_value(s)) for s in group if limit_value(s) is not None]
+        if dev:
+            keys[key] = f1(100 * max(dev))
+    one = [s for s in dens if s.alpha == 1]
+    if one:
+        keys.update(HRGSparseN=fnum(one[0].n), HRGNuZero=f"{graphs.NU0:g}", HRGDensityDegFirst=f1(cls[one[0].tag]["mean_degree"]),
+                    HRGDensityDegLast=f"{cls[one[-1].tag]['mean_degree']:.0f}", HRGDensityOpenLast=share(cls[one[-1].tag], "open"))
+    for suffix, pts in (("Zero", [r for r in lim.values() if r["T"] == 0]), ("T", [r for r in lim.values() if r["T"] > 0])):
+        if pts:
+            keys[f"HRGMCSamples{suffix}"] = fnum(min(r["samples"] for r in pts))
+            keys[f"HRGLimitSE{suffix}"] = f"{100 * max(max(r['se']) for r in pts):.2g}"
+
+    # Table 7, top: temperature at the mean degree of T = 0
+    temp = sorted(graphs_of("temperature"), key=lambda s: s.T)
+    lines = []
+    for s in temp:
+        c = cls[s.tag]
+        point, width = attainable(s.tag)
+        lines.append(f"$T={s.T:g}$ & {s.nu:.3g} & {f1(c['mean_degree'])} & {limit_cell(s)} & {share(c, 'dominated')} & "
+                     f"{share(c, 'visibly_closed')} & {share(c, 'open')} & {point} & {width} \\\\")
+        name = _T_NAMES.get(s.T)
+        if name:
+            keys.update({f"HRGDominated{name}": share(c, "dominated"), f"HRGVisiblyClosed{name}": share(c, "visibly_closed"),
+                         f"HRGSinglePoint{name}": point, f"HRGWidth{name}": width})
+    rows["HRGTemperatureRows"] = "\n".join(lines)
+    by_T = {s.T: s for s in temp}
+    if 0.0 in by_T:
+        keys["HRGFixedDegree"] = f1(cls[by_T[0.0].tag]["mean_degree"])
+    if 0.9 in by_T:
+        keys["HRGNineTDeg"] = f1(cls[by_T[0.9].tag]["mean_degree"])
+    if 1.0 in by_T:
+        keys.update(HRGTOneR=f"{graphs.T_ONE_R:.2f}", HRGTOneNu=f"{graphs.NU_ONE:.2f}")
+
+    # Table 8: the growth of the mean degree with n at T = 1
+    grow = sorted(graphs_of("growth"), key=lambda s: s.n)
+    rows["HRGTOneRows"] = "\n".join(
+        f"$n={fnum(s.n)}$ & {f1(cls[s.tag]['mean_degree'])} & {share(cls[s.tag], 'dominated')} & "
+        f"{share(cls[s.tag], 'visibly_closed')} & {share(cls[s.tag], 'open')} \\\\" for s in grow)
+    if grow:
+        a, b = cls[grow[0].tag], cls[grow[-1].tag]
+        keys.update(HRGTOneNSmall=fnum(grow[0].n), HRGTOneNLarge=fnum(grow[-1].n), HRGTOneDegSmall=f1(a["mean_degree"]),
+                    HRGTOneDegLarge=f1(b["mean_degree"]), HRGTOneDominatedSmall=share(a, "dominated"),
+                    HRGTOneDominatedLarge=share(b, "dominated"))
+
+    # Table 7, bottom: the small disk of Table 3 at five temperatures
+    disk = {T: graphs.spec(name) for T, name in graphs.SMALL_DISK.items()}
+    disk.update({s.T: s for s in graphs_of("small disk")})
+    disk = {T: s for T, s in sorted(disk.items()) if s.tag in cls}
+    lines = []
+    for T, s in disk.items():
+        c = cls[s.tag]
+        point, width = attainable(s.tag)
+        lines.append(f"$T={T:g}$ & & {c['mean_degree']:.0f} & {share(c, 'open_pairs')} & {share(c, 'dominated')} & "
+                     f"{share(c, 'visibly_closed')} & {share(c, 'open')} & {point} & {width} \\\\")
+        name = _T_NAMES.get(T)
+        if name in ("Zero", "Half", "One"):
+            keys.update({f"HRGSmallDiskDeg{name}": f"{c['mean_degree']:.0f}", f"HRGSmallDiskDominated{name}": share(c, "dominated"),
+                         f"HRGSmallDiskVisiblyClosed{name}": share(c, "visibly_closed"),
+                         f"HRGSmallDiskOpen{name}": share(c, "open"), f"HRGSmallDiskOpenPairs{name}": share(c, "open_pairs")})
+    rows["HRGSmallDiskRows"] = "\n".join(lines)
+    ref = next((s for s in graphs.HRG if "small disk" in s.roles), None)
+    if disk and ref:
+        keys.update(HRGSmallDiskN=fnum(ref.n), HRGSmallDiskR=f"{ref.R:g}", HRGSmallDiskNu=f"{ref.nu:.0f}")
+
+    # the large disk: open edges at T = 0 and 0.5
+    large = sorted(graphs_of("large disk"), key=lambda s: s.T)
+    if large:
+        keys.update(HRGLargeDiskN=fnum(large[0].n), HRGLargeDiskNu=f"{large[0].nu:g}", HRGLargeDiskR=f"{large[0].R:.1f}")
+        keys.update({f"HRGLargeDiskOpen{_T_NAMES[s.T]}": share(cls[s.tag], "open") for s in large})
+    keys["HRGUnsolved"] = fint(sum(rng[s.tag]["unsolved"] for s in [*temp, *disk.values()] if s.tag in rng))
+    index.append("HRG*: Tables 6 to 8, experiments/hrg.py. Dominated, visibly closed, open: results/hrg, the classes of "
+                 "every edge from its local data (shares of all edges, in %); open pairs: the mean over open edges of the "
+                 "share of the pairs of U_i x U_j that are open; mean degree: 2m over the vertices with an edge. D_0, "
+                 "D_T: results/hrglimit, Monte Carlo over typical edges of the limit model; HRGLimitSE*: the largest "
+                 "standard error, in percentage points. Single point and width: results/range, the attainable range of "
+                 "every edge for the non-lazy measure, as in Table 3 ('--' until every integer program has finished; "
+                 "HRGUnsolved counts the edges whose program has not). gather refuses to write if a dominated or "
+                 "visibly closed edge has a relaxation above its lower end (results/hrgcheck), or if the share of "
+                 "typical edges that meets the condition of Theorem 6.2 (i) is more than 5 standard errors from c(alpha)")
 
 
 def _plt():

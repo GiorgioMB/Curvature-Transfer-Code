@@ -1,9 +1,8 @@
-# From Proxy to Guarantee: code of the experiments
+# Local Limits and Fast Bounds for Ollivier–Ricci Curvature: code of the experiments
 
-Code of the experiments (Section 6) of
+Code of the experiments (Section 7) of
 
-> Giorgio Micaletto and Tebe Nigrelli. *From Proxy to Guarantee: Two-Sided Ollivier–Ricci Bounds from Balanced
-> Forman Curvature.* 2026.
+> Giorgio Micaletto and Tebe Nigrelli. *Local Limits and Fast Bounds for Ollivier–Ricci Curvature.* 2026.
 
 The library `tqbound` computes TQ, the bound of Theorem 5.3, for one-step measures; the attainable range of
 Theorem 5.2; and the baselines BM (Bhattacharya and Mukherjee) and TLW (Tian, Lubberts and Weber), whose theorems
@@ -19,13 +18,16 @@ Appendix C of the paper pins.
 
 | Paper | Task (`experiments/steps.py`) | Implementation (`tqbound/`, `orcut`) |
 |---|---|---|
-| Table 2: settled signs and widths, non-lazy measure; the sign errors of BF | `tightness`, `range` | `tq_general`, `bm_tlw`, `attainable_range`, `orcut.balanced_forman` |
-| Table 3: the most curved edges | `tightness` (`recovery`) | `tq_general`, `bm_tlw`, `orcut.balanced_forman` |
-| Tables 6 and 7: the lazy measure, idleness 1/2, and a degree-biased walk | `measures` | `tq_general`, `attainable_range` |
+| Table 3: settled signs and widths, non-lazy measure; the sign errors of BF | `tightness`, `range` | `tq_general`, `bm_tlw`, `attainable_range`, `orcut.balanced_forman` |
+| Table 4: the most curved edges | `tightness` (`recovery`) | `tq_general`, `bm_tlw`, `orcut.balanced_forman` |
+| Tables 10 and 11: the lazy measure, idleness 1/2, and a degree-biased walk | `measures` | `tq_general`, `attainable_range` |
 | The attainable range as a stage of Algorithm 1 (after Theorem 5.2) | `kstar` | `orcut.tq_bound`, `attainable_range` |
-| Table 4: screen-then-solve at ϑ = 0 | `screening` | `orcut.screen`, `orcut.tq_bound` |
+| Table 5: screen-then-solve at ϑ = 0 | `screening` | `orcut.screen`, `orcut.tq_bound` |
 | Figure 4: runtimes | `benchmark` | `orcut.tq_bound`, `orcut.balanced_forman` |
 | Figure 5: every threshold ϑ in [−2, 1] | `sweep` | `tq_general`, `bm_tlw` |
+| Table 6: dominated edges at temperature 0, against the limit model | `hrg`, `hrglimit` (`experiments/hrg.py`) | `hrg.classes`, `hrg.dominance_zero` |
+| Table 7: temperature at a fixed mean degree, and the HRGs of Table 3 | `hrg`, `hrglimit`, `range` | `hrg.classes`, `hrg.dominance_soft`, `attainable_range` |
+| Table 8: the mean degree at temperature 1 | `hrg` | `hrg.classes` |
 | Code Availability | the provenance of every task | |
 
 `generated/INDEX.md`, written with the numbers, says what each `\res` key is and which results it comes from.
@@ -40,12 +42,21 @@ uv run python -m pytest -q tests                       # the first run also comp
 `tests/test_tq.py` checks the bounds against orcut in integer arithmetic, and that `tq_general` and
 `orcut.tq_bound`, two implementations of the bound of the lazy measure, agree on every edge. `tests/test_graphs.py` checks that the
 generators are seeded (the same seed gives the same graph, in any process), that they sample the models they
-claim, and that the random graphs of the paper match their pinned hashes.
+claim, and that the random graphs of the paper match their pinned hashes. `tests/test_hrg.py` checks the classes of the
+edges of experiments/hrg.py against a direct implementation of their definitions, that dominated and visibly
+closed edges have a single-point attainable range (Lemma 6.1) in integer fractions, the quadrature and the Monte
+Carlo of the limit model against what is known in closed form, and pins the hyperbolic random graphs of
+Tables 6 to 8.
 
 ## Run
 
 Without Slurm, `python main.py all --quick` runs a smoke version of every task in one process, and
 `python main.py all` runs the experiments of the paper. On a Slurm cluster (Triton), from a login node:
+
+The hyperbolic random graphs of Section 7 (Tables 6 to 8, `experiments/hrg.py`) are planned with the rest:
+`python main.py plan --hrg only` (or `all --hrg only`, or `slurm/submit.sh --hrg only`) plans them alone, and `--hrg without` leaves them out.
+Their attainable ranges are `range` tasks like those of Table 3, so `status`, `forget` and `--resolve` treat them
+alike.
 
 ```bash
 slurm/submit.sh --quick          # smoke run
@@ -101,8 +112,10 @@ run of the commit that the paper pins.
 | `tqbound/tq_general.py` | TQ for one-step measures (lazy, uniform idleness, idleness w_j, degree-biased), in float64 |
 | `tqbound/attainable_range.py` | the attainable range of Theorem 5.2 |
 | `tqbound/baselines.py` | BM and TLW (non-lazy measure) |
-| `experiments/graphs.py` | every graph: the registry of Tables 2 and 3, the networks of Table 4, the families of Figure 4 |
+| `experiments/graphs.py` | every graph: the registry of Tables 3 and 4, the networks of Table 5, the families of Figure 4 |
 | `experiments/steps.py` | the experiments, one function per task |
+| `experiments/hrg.py` | the hyperbolic random graphs of Section 7: classes of the edges, limit model, checks |
 | `experiments/paper.py` | the numbers, tables, and figures of the paper |
 | `main.py`, `slurm/` | planning, running, and gathering the tasks |
 | `tests/test_tq.py`, `tests/test_graphs.py` | checks against orcut; seeded generators, the models they sample, pinned graphs |
+| `tests/test_hrg.py` | classes against their definitions, Lemma 6.1, the limit model, pinned hyperbolic random graphs |
