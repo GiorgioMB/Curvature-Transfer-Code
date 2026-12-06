@@ -8,7 +8,8 @@ with the rest; --hrg without leaves them out, and --hrg only plans them alone.
                              (steps.range_chunk)                                                    Table 7
 
 An edge (i, j), i the endpoint of lower degree (ties: lower index), is dominated if U_i is empty, visibly closed if
-every pair of U_i x U_j is a cross edge or has a common neighbor in N(i), and open otherwise; by Lemma 6.1 the
+every pair of U_i x U_j is a cross edge or has a common neighbor in C u U_i (the neighbors of i other than j, as no
+point of U_i is joined to j), and open otherwise; by Lemma 6.1 the
 attainable range of a dominated or visibly closed edge is a single point. The classes come from the local data
 alone, in bitsets. check() compares them with the attainable range: on every dominated or visibly closed edge the
 relaxation without free degrees must equal the lower end, and gather refuses to write if one does not.
@@ -104,7 +105,8 @@ def mean_degree(n, E):
 
 def classify(spec, force=False):
     """The classes of every edge of a graph, in the edge order of steps.build, which the range chunks index:
-    results/hrg/<tag>.json and .npz."""
+    results/hrg/<tag>.json (shares of the classes, and open_pairs: the mean, over open edges, of the share of the
+    pairs of U_i x U_j that are open) and .npz (per edge: cls, n_open, n_pairs)."""
     if S.done("hrg", spec.tag) and not force:
         return False
     n, E = graphs.load(spec)
@@ -116,7 +118,7 @@ def classify(spec, force=False):
                              "dominated": float(np.mean(cls == DOMINATED)),
                              "visibly_closed": float(np.mean(cls == VISIBLY_CLOSED)), "open": float(np.mean(op)),
                              "open_pairs": float(np.mean(n_open[op] / n_pairs[op])) if op.any() else 0.0},
-           {"cls": cls, "open_pairs": n_open, "pairs": n_pairs})
+           {"cls": cls, "n_open": n_open, "n_pairs": n_pairs})
     return True
 
 
@@ -272,7 +274,9 @@ def limit(key, samples, force=False):
     """D_0 or D_T of one point of limit_points: results/hrglimit/<key>.json."""
     if S.done("hrglimit", key) and not force:
         return False
-    p = next(q for q in limit_points(key.startswith("quick_")) if q["key"] == key)
+    p = next((q for q in limit_points(key.startswith("quick_")) if q["key"] == key), None)
+    if p is None:
+        raise SystemExit(f"unknown point of the limit model: {key}")
     if p["T"] == 0:
         mean, se, met, met_se = dominance_zero(p["alpha"], p["nus"], samples)
         extra = {"condition": met, "condition_se": met_se, "c_alpha": c_alpha(p["alpha"])}

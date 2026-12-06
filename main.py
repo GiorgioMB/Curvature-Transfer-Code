@@ -71,7 +71,8 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
         timing += [("screening", *t) for t in nets] + [("sweep", *t) for t in swept]
         timing += [("benchmark", f, str(n)) for f in graphs.FAMILIES for n in sizes or (BENCH_SIZES_QUICK if quick else BENCH_SIZES)]
     if hrg != "without":
-        compute += hrg_tasks(quick, range_chunk_edges, registry_ranges=hrg == "only")
+        planned = set(compute)
+        compute += [t for t in hrg_tasks(quick, range_chunk_edges) if t not in planned]
     os.makedirs(TASKS, exist_ok=True)
     for name, lst in (("compute", compute), ("timing", timing)):
         with open(os.path.join(TASKS, f"{name}.txt"), "w") as fh:
@@ -83,14 +84,14 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
     return len(compute), len(timing)
 
 
-def hrg_tasks(quick=False, range_chunk_edges=500, registry_ranges=False):
+def hrg_tasks(quick=False, range_chunk_edges=500):
     """The tasks of Section 7: the classes of every graph of graphs.hrg_specs, the attainable range of those whose
-    table reports it (with registry_ranges, also of the two HRGs of Table 3, which --hrg only needs), and the
-    limit model."""
+    table reports it (the HRGs of Table 3 included, whatever --only and --range-max-edges, since Table 7 reports
+    every edge), and the limit model. plan leaves out the tasks that the rest of the plan already holds."""
     out = []
     for s in graphs.hrg_specs(quick):
         out.append(("hrg", s.tag))
-        if getattr(s, "attainable", False) or (registry_ranges and s.group == "random"):
+        if getattr(s, "attainable", False) or s.group == "random":
             K = max(1, math.ceil(len(graphs.load(s)[1]) / range_chunk_edges))
             out += [("range", s.tag, str(c), str(K)) for c in range(K)]
     return out + [("hrglimit", p["key"], str(p["samples"])) for p in H.limit_points(quick)]
@@ -206,7 +207,7 @@ def run_batch(task_list, batch_file, line, threads, reps, limit, budget, force, 
 def unsolved(write, only=None):
     """List the chunks of tasks/compute.txt (of the graphs ``only``, tags or names) whose integer programs did not
     all finish, in ``write``, with a batch file of one chunk per line next to it (<write>-long.txt)."""
-    tags = {s.tag for s in graphs.specs(only)} if only else None
+    tags = {graphs.spec(x).tag for x in only} if only else None
     tasks = [t for t in read_list(os.path.join(TASKS, "compute.txt"))
              if t[0] in ("range", "measures") and (tags is None or t[1] in tags)]
     out = [t for t in tasks if os.path.exists(outputs(t)[1]) and not np.load(outputs(t)[1])["solved"].all()]

@@ -33,13 +33,18 @@ def _reference(adj, deg, a, b):
 
 
 def _small_graphs(k, seed):
+    """k small graphs of four kinds: clustered power law, small world, geometric and complete bipartite."""
     rnd = random.Random(seed)
     for s in range(k):
-        yield rnd.choice([
-            lambda: nx.powerlaw_cluster_graph(rnd.randint(20, 60), rnd.randint(1, 4), rnd.uniform(0.1, 0.9), seed=s),
-            lambda: nx.watts_strogatz_graph(rnd.randint(20, 60), 6, rnd.uniform(0, 0.3), seed=s),
-            lambda: nx.random_geometric_graph(rnd.randint(20, 60), rnd.uniform(0.2, 0.4), seed=s),
-            lambda: nx.complete_bipartite_graph(rnd.randint(2, 6), rnd.randint(2, 6))])()
+        kind, n = rnd.randrange(4), rnd.randint(20, 60)
+        if kind == 0:
+            yield nx.powerlaw_cluster_graph(n, rnd.randint(1, 4), rnd.uniform(0.1, 0.9), seed=s)
+        elif kind == 1:
+            yield nx.watts_strogatz_graph(n, 6, rnd.uniform(0, 0.3), seed=s)
+        elif kind == 2:
+            yield nx.random_geometric_graph(n, rnd.uniform(0.2, 0.4), seed=s)
+        else:
+            yield nx.complete_bipartite_graph(rnd.randint(2, 6), rnd.randint(2, 6))
 
 
 def _arrays(Gx):
@@ -71,7 +76,7 @@ def test_dominated_and_visibly_closed_edges_are_determined(measure):
     for Gx in _small_graphs(30, 1):
         ge, ip, ix = _csr(*_arrays(Gx))
         cls = H.classes(ip, ix, ge)[0]
-        edges = [(int(a), int(b)) for (a, b), c in zip(ge, cls) if c != H.OPEN]
+        edges = [(int(a), int(b)) for (a, b), c in zip(ge, cls, strict=True) if c != H.OPEN]
         if edges:
             _, _, lo, hi = lower_and_relaxed(_adjacency(ip, ix), np.diff(ip), edges, measure, fractions=True)
             assert all(lo[k, 0] * hi[k, 1] == hi[k, 0] * lo[k, 1] for k in range(len(edges)))

@@ -55,8 +55,8 @@ Without Slurm, `python main.py all --quick` runs a smoke version of every task i
 
 The hyperbolic random graphs of Section 7 (Tables 6 to 8, `experiments/hrg.py`) are planned with the rest:
 `python main.py plan --hrg only` (or `all --hrg only`, or `slurm/submit.sh --hrg only`) plans them alone, and `--hrg without` leaves them out.
-Their attainable ranges are `range` tasks like those of Table 3, so `status`, `forget` and `--resolve` treat them
-alike.
+Their attainable ranges are `range` tasks like those of Table 3, so `status`, `forget`, `unsolved` and `--resolve`
+treat them alike; they are planned whatever `--only` and `--range-max-edges`, since Table 7 reports every edge.
 
 ```bash
 slurm/submit.sh --quick          # smoke run
