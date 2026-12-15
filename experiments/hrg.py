@@ -4,6 +4,8 @@ with the rest; --hrg without leaves them out, and --hrg only plans them alone.
   hrg       (graph)          dominated, visibly closed and open edges, and the open pairs           Tables 6 to 8
   hrglimit  (point)          the limit model: D_0 or D_T by Monte Carlo over typical edges, and at
                              T = 0 the share of them that meets the condition of Theorem 6.2 (i)    Tables 6, 7
+                             and the bound of the proof of Theorem 6.2 (iv); the points curve_*
+                             give the same on a grid of densities                                   Figure 7
   range     (graph, chunk)   the attainable range of every edge, non-lazy measure, as for Table 3
                              (steps.range_chunk)                                                    Table 7
 
@@ -31,6 +33,9 @@ from . import graphs, steps as S
 DOMINATED, VISIBLY_CLOSED, OPEN = 0, 1, 2
 SAMPLES = {"zero": 1_000_000, "soft": 20_000}           # typical edges per task, at T = 0 and at T > 0
 SAMPLES_QUICK = {"zero": 20_000, "soft": 200}
+CURVE_ALPHAS = (0.75, 1.0, 1.5)                          # Figure 7: alpha = 3/4 and 1 are those of Table 6
+CURVE_TS = (0.0, 0.5)
+CURVE_DECADES = (-2, 6)                                  # nu from 1e-2 to 1e6, ten per decade (--quick: two)
 
 
 # ----------------------------------------------------------------------------------------------- classes
@@ -152,6 +157,25 @@ def c_alpha(alpha):
     return (2 * alpha - 1) / (alpha * (4 * alpha - 1))
 
 
+def curve_nus(quick=False):
+    """The densities of the curves of Figure 7: logarithmically spaced over CURVE_DECADES, ten per decade (two)."""
+    lo, hi = CURVE_DECADES
+    return [round(float(x), 9) for x in np.logspace(lo, hi, (2 if quick else 10) * (hi - lo) + 1)]
+
+
+def at_most_two(alpha, nus, k=4001, top=60.0):
+    """Theorem 6.2 (iv): for every nu of nus, the probability that the region Q of the typical edge, the points within
+    horizontal distance 1 of an endpoint and above height y_lo + y_hi + 2 log 3, holds at most two points. Given the
+    heights their number is Poisson of mean nu psi, psi = (2 / pi) 3^{-2 alpha} e^{-alpha (y_lo + y_hi)}, and under
+    the Palm distribution y_lo + y_hi is Gamma(2, alpha - 1/2): Simpson's rule in y_lo + y_hi, whose weight beyond
+    top / (alpha - 1/2) is (1 + top) e^{-top}. The regions at the two endpoints hold at most two points with this
+    probability each, so the typical edge is dominated or visibly closed with probability at least 1 - 2 at_most_two."""
+    beta = alpha - 0.5
+    s, w = _simpson(0.0, top / beta, k)
+    m = np.outer(np.asarray(nus, float), (2 / math.pi) * 3.0 ** (-2 * alpha) * np.exp(-alpha * s))
+    return (np.exp(-m) * (1 + m + m * m / 2)) @ (beta * beta * s * np.exp(-beta * s) * w)
+
+
 def _simpson(a, b, k):
     """Nodes and weights of Simpson's rule on [a, b], k (odd) nodes."""
     y = np.linspace(a, b, k)
@@ -260,12 +284,17 @@ def dominance_soft(alpha, nus, T, samples, seed=0, ky=121, kt=1601):
 def limit_points(quick=False):
     """The tasks of the limit model: D_0 at the densities of each alpha of Table 6, and D_T at each temperature
     0 < T < 1 of Table 7 with the density of its graph. Keys a<alpha>_T<T>. The graphs have curvature -1 (zeta = 1,
-    or alpha = 1), as the limit model assumes."""
+    or alpha = 1), as the limit model assumes. The curves of Figure 7 are points of their own, keys
+    curve_a<alpha>_T<T> on the densities of curve_nus, so that the tasks of the tables keep their outputs."""
     pts = {}
     for s in graphs.hrg_specs(quick):
         if isinstance(s, graphs.HRGSpec) and s.T < 1 and {"density", "temperature"} & set(s.roles):
             key = f"{'quick_' if quick else ''}a{s.alpha:g}_T{s.T:g}"
             pts.setdefault(key, {"key": key, "alpha": s.alpha, "T": s.T, "nus": set()})["nus"].add(round(s.nu, 9))
+    for alpha in CURVE_ALPHAS:
+        for T in CURVE_TS:
+            key = f"{'quick_' if quick else ''}curve_a{alpha:g}_T{T:g}"
+            pts[key] = {"key": key, "alpha": alpha, "T": T, "nus": set(curve_nus(quick))}
     n = SAMPLES_QUICK if quick else SAMPLES
     return [dict(p, nus=sorted(p["nus"]), samples=n["zero" if p["T"] == 0 else "soft"]) for p in pts.values()]
 
@@ -279,7 +308,8 @@ def limit(key, samples, force=False):
         raise SystemExit(f"unknown point of the limit model: {key}")
     if p["T"] == 0:
         mean, se, met, met_se = dominance_zero(p["alpha"], p["nus"], samples)
-        extra = {"condition": met, "condition_se": met_se, "c_alpha": c_alpha(p["alpha"])}
+        extra = {"condition": met, "condition_se": met_se, "c_alpha": c_alpha(p["alpha"]),
+                 "at_most_two": at_most_two(p["alpha"], p["nus"]).tolist()}
     else:
         (mean, se), extra = dominance_soft(p["alpha"], p["nus"], p["T"], samples), {}
     S.save("hrglimit", key, {"key": key, "alpha": p["alpha"], "T": p["T"], "nus": p["nus"], "samples": int(samples),

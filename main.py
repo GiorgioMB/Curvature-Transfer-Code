@@ -22,7 +22,7 @@ Each job of an array runs a batch of tasks, about half an hour of work. Every ta
 unless --force, or until forget deletes it) and records its provenance in results/_tasks/
 (times, cores, memory, node, processor, cluster, Slurm ids, versions), which feeds the code availability
 statement. experiments/steps.py says what each task computes, and experiments/hrg.py what the tasks of the hyperbolic
-random graphs of Section 7 compute (Tables 6 to 8).
+random graphs of Section 7 compute (Tables 6 to 8 and Figure 7).
 """
 import argparse
 import glob
@@ -87,7 +87,8 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
 def hrg_tasks(quick=False, range_chunk_edges=500):
     """The tasks of Section 7: the classes of every graph of graphs.hrg_specs, the attainable range of those whose
     table reports it (the HRGs of Table 3 included, whatever --only and --range-max-edges, since Table 7 reports
-    every edge), and the limit model. plan leaves out the tasks that the rest of the plan already holds."""
+    every edge), and the limit model (the points of Tables 6 and 7, and the curves of Figure 7). plan leaves out the
+    tasks that the rest of the plan already holds."""
     out = []
     for s in graphs.hrg_specs(quick):
         out.append(("hrg", s.tag))

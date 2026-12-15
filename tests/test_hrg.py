@@ -3,7 +3,8 @@ direct implementation of their definitions (Section 6). On every dominated or vi
 is a single point (Lemma 6.1), in integer fractions, for the non-lazy and the lazy measure, and the hidden 5-cycle of
 Figure 3 is open, with a range that is not a point. The quadrature of the limit model gives the expected degree where
 it is known in closed form, the share of typical edges that meets the condition of Theorem 6.2 (i) is c(alpha), and the
-estimates are monotone in nu. hyperbolic(zeta=1) is the model of curvature -1, and the radius at T = 1 and the graphs of
+estimates are monotone in nu. The bound of the proof of Theorem 6.2 (iv) agrees with Monte Carlo, the curves of
+Figure 7 leave the points of Tables 6 and 7 as they are, and Figure 7 is drawn from a smoke run. hyperbolic(zeta=1) is the model of curvature -1, and the radius at T = 1 and the graphs of
 Tables 6 to 8 are pinned."""
 import math
 import random
@@ -137,6 +138,51 @@ def test_estimates_are_monotone_in_nu():
 def test_offsets_at_half_temperature_are_half_cauchy():
     """At T = 1/2 the offset density is proportional to 1 / (1 + s^2): a half-Cauchy distribution, median 1."""
     assert abs(np.median(H.offsets(0.5, 40_000, np.random.default_rng(4))) - 1) < 0.03
+
+
+def test_at_most_two_matches_monte_carlo():
+    """The bound of the proof of Theorem 6.2 (iv): the quadrature of at_most_two against Monte Carlo over typical
+    edges, whose heights sum to y_lo + y_hi; it is 1 at nu = 0 and decreases to 0."""
+    rng = np.random.default_rng(5)
+    nus = np.array([1.0, 1e2, 1e4, 1e6])
+    for alpha in (0.75, 1.0, 1.5):
+        y = rng.exponential(1 / (alpha - 0.5), (2, 400_000)).sum(axis=0)
+        m = np.outer(nus, (2 / math.pi) * 3.0 ** (-2 * alpha) * np.exp(-alpha * y))
+        p = np.exp(-m) * (1 + m + m * m / 2)
+        assert np.all(np.abs(H.at_most_two(alpha, nus) - p.mean(axis=1)) < 5 * p.std(axis=1) / math.sqrt(y.size) + 1e-12)
+        assert H.at_most_two(alpha, [1e-12])[0] == pytest.approx(1.0, abs=1e-9)
+        assert np.all(np.diff(H.at_most_two(alpha, np.logspace(-2, 8, 41))) <= 0)
+    assert H.at_most_two(1.0, [1e12])[0] < 1e-3
+
+
+def test_the_curves_are_points_of_their_own():
+    """Figure 7: a point per alpha and T of the curves, on the grid of curve_nus, under keys that leave the points of
+    Tables 6 and 7, and so their outputs, as they are."""
+    tables = {False: {"a0.75_T0", "a1_T0", "a1_T0.25", "a1_T0.5", "a1_T0.75", "a1_T0.9"}, True: {"quick_a1_T0", "quick_a1_T0.5"}}
+    for quick in (False, True):
+        pts, pre, n = {p["key"]: p for p in H.limit_points(quick)}, "quick_" if quick else "", H.SAMPLES_QUICK if quick else H.SAMPLES
+        assert {k for k in pts if "curve_" not in k} == tables[quick]
+        for a in H.CURVE_ALPHAS:
+            for T in H.CURVE_TS:
+                p = pts[f"{pre}curve_a{a:g}_T{T:g}"]
+                assert p["nus"] == H.curve_nus(quick) and p["samples"] == n["zero" if T == 0 else "soft"]
+
+
+def test_limit_figure_from_a_smoke_run(tmp_path, monkeypatch):
+    """The curves of Figure 7 from small quick tasks: paper.limit_figure draws it, and the density at which the bound
+    of Theorem 6.2 (iv) reaches D_0 is on the grid."""
+    from experiments import paper as P
+    for mod in (S, P):
+        monkeypatch.setattr(mod, "RESULTS", str(tmp_path / "results"))
+    monkeypatch.setattr(P, "FIG", str(tmp_path / "figures_paper"))
+    for a in H.CURVE_ALPHAS:
+        for T in H.CURVE_TS:
+            assert H.limit(f"quick_curve_a{a:g}_T{T:g}", 2_000 if T == 0 else 20)
+    assert P.limit_figure() == [str(tmp_path / "figures_paper" / "hrg_limit.pdf")]
+    assert (tmp_path / "figures_paper" / "hrg_limit.pdf").stat().st_size > 0
+    keys, index = {}, []
+    P._limit_curves(keys, index)
+    assert keys["HRGBoundCrossNu"] in {"3{,}000", "10{,}000"} and index
 
 
 # ------------------------------------------------------------------------------------------------- graphs

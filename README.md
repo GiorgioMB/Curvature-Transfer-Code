@@ -26,11 +26,12 @@ Appendix C of the paper pins.
 | Tables 10 and 11: the lazy measure, idleness 1/2, and a degree-biased walk | `measures` | `tq_general`, `attainable_range` |
 | The attainable range as a stage of Algorithm 1 (after Theorem 5.2) | `kstar` | `orcut.tq_bound`, `attainable_range` |
 | Table 5: screen-then-solve at ϑ = 0 | `screening` | `orcut.screen`, `orcut.tq_bound` |
-| Figure 4: runtimes | `benchmark` | `orcut.tq_bound`, `orcut.balanced_forman` |
-| Figure 5: every threshold ϑ in [−2, 1] | `sweep` | `tq_general`, `bm_tlw` |
+| Figure 5: runtimes | `benchmark` | `orcut.tq_bound`, `orcut.balanced_forman` |
+| Figure 6: every threshold ϑ in [−2, 1] | `sweep` | `tq_general`, `bm_tlw` |
 | Table 6: dominated edges at temperature 0, against the limit model | `hrg`, `hrglimit` (`experiments/hrg.py`) | `hrg.classes`, `hrg.dominance_zero` |
 | Table 7: temperature at a fixed mean degree, and the HRGs of Table 3 | `hrg`, `hrglimit`, `range` | `hrg.classes`, `hrg.dominance_soft`, `attainable_range` |
 | Table 8: the mean degree at temperature 1 | `hrg` | `hrg.classes` |
+| Figure 7: the limit model over the density, with the native HRGs of Tables 6 and 7 | `hrglimit` (`curve_*`), `hrg` | `hrg.dominance_zero`, `hrg.dominance_soft`, `hrg.at_most_two` |
 | Code Availability | the provenance of every task | |
 
 `generated/INDEX.md`, written with the numbers, says what each `\res` key is and which results it comes from.
@@ -48,8 +49,8 @@ generators are seeded (the same seed gives the same graph, in any process), that
 claim, and that the random graphs of the paper match their pinned hashes. `tests/test_hrg.py` checks the classes of the
 edges of experiments/hrg.py against a direct implementation of their definitions, that dominated and visibly
 closed edges have a single-point attainable range (Lemma 6.1) in integer fractions, the quadrature and the Monte
-Carlo of the limit model against what is known in closed form, and pins the hyperbolic random graphs of
-Tables 6 to 8.
+Carlo of the limit model against what is known in closed form, the bound of Theorem 6.2 (iv) against Monte Carlo,
+that Figure 7 is drawn from a smoke run, and pins the hyperbolic random graphs of Tables 6 to 8.
 
 ## Run
 

@@ -1,11 +1,12 @@
 """The paper's files, from results/: generated/numbers.tex (every \\res and \\resrows key of the manuscript),
-generated/INDEX.md (what each number is and where it comes from), and figures_paper/ (Figures 4 and 5).
+generated/INDEX.md (what each number is and where it comes from), and figures_paper/ (Figures 5 to 7).
 Refuses to write if any check in the results failed: a bound violated on some edge, the chain of Theorem 5.2
 broken, an answer of screen-then-solve that differs from full evaluation, or tasks run with different
 software."""
 import datetime as dt
 import glob
 import json
+import math
 import os
 import re
 
@@ -52,6 +53,13 @@ def fnum(x):
 def fpct(x):
     """A percentage: one decimal, two below 1."""
     return f"{x:.1f}" if x >= 1 or x == 0 else f"{x:.2f}"
+
+
+def fsig(x):
+    """x > 0 to one significant figure, with {,} between thousands: 5011.9 -> 5{,}000."""
+    e = math.floor(math.log10(x))
+    v = round(x / 10 ** e) * 10 ** e
+    return fnum(v) if v >= 1 else f"{v:.{-e}f}"
 
 
 def fsec(x):
@@ -320,6 +328,7 @@ def build():
     ck, cidx, cprob = compute_keys()
     keys.update(ck); index += cidx; problems += cprob
     _hrg(keys, rows, index, problems)
+    _limit_curves(keys, index)
     return keys, rows, index, problems
 
 
@@ -464,7 +473,7 @@ STYLE["t_tq"], STYLE["t_bf"] = STYLE["tq"], STYLE["bf"]
 
 
 def runtime_figures():
-    """Figure 4: total time of full evaluation, TQ, and BF against |E|, one panel per family, all panels on the
+    """Figure 5: total time of full evaluation, TQ, and BF against |E|, one panel per family, all panels on the
     same axes."""
     plt = _plt()
     from matplotlib.ticker import NullFormatter
@@ -491,7 +500,7 @@ def runtime_figures():
 
 
 def sweep_figure():
-    """Figure 5: share decided (left) and measured speedup (right) against the threshold, median over the
+    """Figure 6: share decided (left) and measured speedup (right) against the threshold, median over the
     networks with the range shaded."""
     files = sorted(glob.glob(os.path.join(RESULTS, "sweep", "*.npz")))
     if not files:
@@ -518,6 +527,91 @@ def sweep_figure():
     return [path]
 
 
+# ---- Figure 7: the limit model over the density (experiments/hrg.py, the points curve_*)
+_CURVE_COLORS = {0.75: "#6baed6", 1.0: "#1f77b4", 1.5: "#08306b"}   # light to dark with alpha; #1f77b4 is the Accent
+
+
+def _curves():
+    """The points curve_* of results/hrglimit by (alpha, T), or those of a smoke run if there are none."""
+    lim = _all("hrglimit")
+    for prefix in ("curve_", "quick_curve_"):
+        got = {(r["alpha"], r["T"]): r for r in lim if r["key"].startswith(prefix)}
+        if got:
+            return got
+    return {}
+
+
+def _limit_curves(keys, index):
+    """HRGBoundCrossNu: the smallest density of the grid at which, for alpha = 1 and T = 0, the bound of the proof
+    of Theorem 6.2 (iv) on the share of dominated or visibly closed edges reaches D_0."""
+    r = _curves().get((1.0, 0.0))
+    if not r or "at_most_two" not in r:
+        return
+    bound, d = 1 - 2 * np.array(r["at_most_two"]), np.array(r["D"])
+    above = np.nonzero(bound >= d)[0]
+    if len(above):
+        keys["HRGBoundCrossNu"] = fsig(r["nus"][above[0]])
+    index.append("HRGBoundCrossNu: Figure 7, results/hrglimit/curve_a1_T0; the first density of the grid (one "
+                 "significant figure) at which 1 - 2 P(Q holds at most two points), the bound of the proof of "
+                 "Theorem 6.2 (iv), is at least D_0. Figure 7: the points curve_* of results/hrglimit (D_0, D_T, and at "
+                 "T = 0 at_most_two, by quadrature) and the classes of the native HRGs of Tables 6 and 7 (results/hrg)")
+
+
+def limit_figure():
+    """Figure 7: the limit model over the density. Left: D_0 (solid) and D_{1/2} (dashed) for each alpha of
+    hrg.CURVE_ALPHAS, c(alpha) dotted, and the share of dominated edges of the native HRGs of Table 6 (filled) and of
+    Table 7 at T = 1/2 (open). Right, T = 0: two lower bounds of the limit model on the share of dominated or visibly
+    closed edges, D_0 (dash-dot) and the bound of the proof of Theorem 6.2 (iv) (solid), and that share in the native
+    HRGs of Table 6."""
+    cur = _curves()
+    if not cur:
+        return []
+    from matplotlib.lines import Line2D
+    from . import hrg as H
+    plt = _plt()
+    cls = {r["tag"]: r for r in _all("hrg")}
+    native = [s for s in graphs.HRG if s.tag in cls] or [s for s in graphs.HRG_QUICK if s.tag in cls]
+    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.6))
+    for c in sorted({H.c_alpha(a) for a in H.CURVE_ALPHAS}):
+        axes[0].axhline(100 * c, color="0.55", lw=0.6, ls=":")
+    for a in H.CURVE_ALPHAS:
+        col, zero, half = _CURVE_COLORS[a], cur.get((a, 0.0)), cur.get((a, 0.5))
+        if zero:
+            axes[0].plot(zero["nus"], 100 * np.array(zero["D"]), color=col, lw=1)
+            axes[1].plot(zero["nus"], 100 * np.array(zero["D"]), color=col, lw=1, ls="-.")
+            if "at_most_two" in zero:
+                axes[1].plot(zero["nus"], 100 * np.clip(1 - 2 * np.array(zero["at_most_two"]), 0, None), color=col, lw=1)
+        if half:
+            axes[0].plot(half["nus"], 100 * np.array(half["D"]), color=col, lw=1, ls="--")
+        for s in native:
+            c = cls[s.tag]
+            if s.alpha != a:
+                continue
+            if s.T == 0 and "density" in s.roles:                                        # Table 6
+                axes[0].plot(s.nu, 100 * c["dominated"], "o", ms=3.5, color=col)
+                axes[1].plot(s.nu, 100 * (c["dominated"] + c["visibly_closed"]), "o", ms=3.5, color=col)
+            elif s.T == 0.5 and "temperature" in s.roles:                                # Table 7
+                axes[0].plot(s.nu, 100 * c["dominated"], "o", ms=3.5, color=col, mfc="white")
+    alphas = [Line2D([], [], color=_CURVE_COLORS[a], lw=1, label=rf"$\alpha={_FRACTIONS.get(a, f'{a:g}')}$")
+              for a in H.CURVE_ALPHAS]
+    axes[0].legend(handles=alphas + [Line2D([], [], color="0.3", lw=1, label="$T=0$"),
+                                     Line2D([], [], color="0.3", lw=1, ls="--", label="$T=1/2$"),
+                                     Line2D([], [], color="0.3", ls="", marker="o", ms=3.5, label="native HRG")],
+                   fontsize=6.5, frameon=False, loc="upper right")
+    axes[1].legend(handles=[Line2D([], [], color="0.3", lw=1, ls="-.", label="$D_0$"),
+                            Line2D([], [], color="0.3", lw=1, label=r"$1-2\,P(|Q|\leq 2)$"),
+                            Line2D([], [], color="0.3", ls="", marker="o", ms=3.5, label="native HRG")],
+                   fontsize=6.5, frameon=False, loc="lower left", bbox_to_anchor=(0.0, 0.04))
+    for ax, title in zip(axes, ("dominated", "dominated or visibly closed")):
+        ax.set_xscale("log"); ax.set_xlim(10.0 ** H.CURVE_DECADES[0], 10.0 ** H.CURVE_DECADES[1]); ax.set_ylim(0, 102)
+        ax.set_xlabel(r"density $\nu$"); ax.set_title(title, fontsize=9); ax.grid(True, lw=0.3, alpha=0.5)
+    axes[0].set_ylabel("edges (%)")
+    fig.tight_layout()
+    path = os.path.join(FIG, "hrg_limit.pdf")
+    fig.savefig(path); plt.close(fig)
+    return [path]
+
+
 def write():
     keys, rows, index, problems = build()
     if problems:
@@ -528,7 +622,7 @@ def write():
     out += [f"\\expandafter\\def\\csname resrows@{k}\\endcsname{{%\n{rows[k].rstrip()}\n}}" for k in sorted(rows)]
     with open(os.path.join(GEN, "numbers.tex"), "w") as fh:
         fh.write("\n".join(out) + "\n")
-    figs = runtime_figures() + sweep_figure()
+    figs = runtime_figures() + sweep_figure() + limit_figure()
     with open(os.path.join(GEN, "INDEX.md"), "w") as fh:
         fh.write("# Provenance of the numbers in generated/numbers.tex\n\n" + "".join(f"- {x}\n" for x in index))
         fh.write("\n## Values\n\n| Key | Value |\n|---|---|\n" + "".join(f"| {k} | {keys[k]} |\n" for k in sorted(keys)))
