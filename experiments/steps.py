@@ -285,12 +285,20 @@ def merge_range(spec):
     cat = {key: np.concatenate([a[key] for _, a in ps]) for key in
            ("lo", "up", "lo_s", "hi_s", "hi_f", "solved", "settled_tq", "settled_r")}
     sv = cat["solved"].astype(bool)
+    w_lo = np.where(sv, cat["hi_s"] - cat["lo_s"], 0.0)
+    w_hi = np.where(sv, cat["hi_s"] - cat["lo_s"], np.maximum(0.0, np.minimum(cat["hi_f"], cat["up"]) - cat["lo_s"]))
+    def_set = np.where(sv, cat["settled_r"], cat["settled_r"] | cat["settled_tq"])
     res = {"name": spec.name, "tag": spec.tag, "m": int(sum(meta["m_part"] for meta, _ in ps)),
            "chunks": int(K), "chunks_done": len(have), "complete": bool(len(have) == K and sv.all()),
            "unsolved": int((~sv).sum()), "milp_edges": int(sum(meta["milp_edges"] for meta, _ in ps)),
            "tq_sign": 100 * float(cat["settled_tq"].mean()),
            "range_sign": 100 * _mean(cat["settled_r"], sv) if sv.any() else float("nan"),
-           "range_width": _mean(cat["hi_s"] - cat["lo_s"], sv), "gap_lo": _mean(cat["lo_s"] - cat["lo"], sv),
+           "range_sign_lo": 100 * float(def_set.mean()),
+           "range_sign_hi": 100 * float((def_set | ~sv).mean()),
+           "range_width": _mean(cat["hi_s"] - cat["lo_s"], sv),
+           "range_width_lo": float(w_lo.mean()),
+           "range_width_hi": float(w_hi.mean()),
+           "gap_lo": _mean(cat["lo_s"] - cat["lo"], sv),
            "gap_hi": _mean(cat["up"] - cat["hi_s"], sv),
            "positive_width": int(np.sum((cat["hi_s"] - cat["lo_s"])[sv] > 1e-12)),
            "free_degrees_bind": int(np.sum(np.abs(cat["hi_f"] - cat["hi_s"])[sv] > 1e-9)),
