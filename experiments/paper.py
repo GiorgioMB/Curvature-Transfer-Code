@@ -40,6 +40,11 @@ def fw(x):
     """A mean width: 0 if every edge has width 0, and <0.001 if it is positive but rounds to 0.000."""
     return "0" if x == 0 else "<0.001" if x < 0.0005 else f"{x:.3f}"
 
+def _bracket(lo, hi, fmt, mark=""):
+    a, b = fmt(lo), fmt(hi)
+    return f"{a}{mark}" if a == b else f"{a}--{b}{mark}"
+
+
 
 def fint(x):
     return f"{int(x):,}"
@@ -151,7 +156,12 @@ def build():
     lines = []
     for r in tight:
         fr = rng.get(r["tag"])
-        tail = f"{f1(fr['range_sign'])} & {fw(fr['range_width'])}" if fr and fr["complete"] else "-- & --"
+        if fr and fr["complete"]:
+            tail = f"{f1(fr['range_sign'])} & {fw(fr['range_width'])}"
+        elif fr and fr.get("chunks_done") == fr.get("chunks") and "range_sign_lo" in fr:
+            tail = f"{_bracket(fr['range_sign_lo'], fr['range_sign_hi'], f1, '$^\\dagger$')} & {_bracket(fr['range_width_lo'], fr['range_width_hi'], f3, '$^\\dagger$')}"
+        else:
+            tail = "-- & --"
         cells = " & ".join(f"{f1(r[b + '_sign'])} & {fw(r[b + '_width'])}" for b in ("bm", "tlw", "tq"))
         bfw = f1(r["bf_wrong"]) if "bf_wrong" in r else "--"
         lines.append(f"{prose[r['tag']]} & {fint(r['m'])} & {bfw} & {cells} & {tail} \\\\")
@@ -361,9 +371,17 @@ def _hrg(keys, rows, index, problems):
         v = limit_value(s)
         return "--" if v is None else fpct(100 * v)
 
-    def attainable(tag):                         # share of edges whose attainable range is a point, mean width
+    def attainable(tag, mark=""):                # share of edges whose attainable range is a point, mean width
         g = rng.get(tag)
-        return (fpct(100 * (1 - g["positive_width"] / g["m"])), fw(g["range_width"])) if g and g["complete"] else ("--", "--")
+        if not g:
+            return ("--", "--")
+        if g["complete"]:
+            return (fpct(100 * (1 - g["positive_width"] / g["m"])), fw(g["range_width"]))
+        if g.get("chunks_done") == g.get("chunks") and "range_width_lo" in g:
+            p_lo = 100 * (1 - (g["positive_width"] + g["unsolved"]) / g["m"])
+            p_hi = 100 * (1 - g["positive_width"] / g["m"])
+            return (_bracket(p_lo, p_hi, fpct, mark), _bracket(g["range_width_lo"], g["range_width_hi"], f3, mark))
+        return ("--", "--")
 
     pool = [s for s in graphs.HRG if s.tag in cls] or [s for s in graphs.HRG_QUICK if s.tag in cls]   # or a smoke run
 
@@ -394,13 +412,14 @@ def _hrg(keys, rows, index, problems):
     lines = []
     for s in temp:
         c = cls[s.tag]
-        point, width = attainable(s.tag)
+        point, width = attainable(s.tag, "$^\\dagger$")
         lines.append(f"$T={s.T:g}$ & {s.nu:.3g} & {f1(c['mean_degree'])} & {limit_cell(s)} & {share(c, 'dominated')} & "
                      f"{share(c, 'visibly_closed')} & {share(c, 'open')} & {point} & {width} \\\\")
         name = _T_NAMES.get(s.T)
         if name:
+            p_prose, w_prose = attainable(s.tag)
             keys.update({f"HRGDominated{name}": share(c, "dominated"), f"HRGVisiblyClosed{name}": share(c, "visibly_closed"),
-                         f"HRGSinglePoint{name}": point, f"HRGWidth{name}": width})
+                         f"HRGSinglePoint{name}": p_prose, f"HRGWidth{name}": w_prose})
     rows["HRGTemperatureRows"] = "\n".join(lines)
     by_T = {s.T: s for s in temp}
     if 0.0 in by_T:
@@ -428,7 +447,7 @@ def _hrg(keys, rows, index, problems):
     lines = []
     for T, s in disk.items():
         c = cls[s.tag]
-        point, width = attainable(s.tag)
+        point, width = attainable(s.tag, "$^\\dagger$")
         lines.append(f"$T={T:g}$ & & {c['mean_degree']:.0f} & {share(c, 'open_pairs')} & {share(c, 'dominated')} & "
                      f"{share(c, 'visibly_closed')} & {share(c, 'open')} & {point} & {width} \\\\")
         name = _T_NAMES.get(T)
