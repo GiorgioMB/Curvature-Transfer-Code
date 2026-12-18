@@ -202,18 +202,13 @@ def build():
             plan_ = json.load(fh)
     except OSError:
         plan_ = {}
-    cap = plan_.get("range_max_edges") or float("inf")
-    above = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] > cap]
-    absent = [prose[r["tag"]] for r in tight if r["tag"] not in rng and r["m"] <= cap]
-    lim, unsolved = _limits(), {}
-    for r in tight:                                  # grouped by the longest time each graph's programs had
-        if r["tag"] in rng and not rng[r["tag"]]["complete"]:
-            unsolved.setdefault(_dur(lim.get(("range", r["tag"]), MILP_LIMIT)), []).append(prose[r["tag"]])
-    clauses = ([f"on {_join(above)}, with more than {fint(cap)} edges, they were not run"] if above else []) \
-        + [f"on {_join(g)} some did not finish within {d}" for d, g in unsolved.items()] \
-        + ([f"on {_join(absent)} they have not been run"] if absent else [])
-    keys["RangeMissing"] = (" The attainable range is missing where its integer programs were not all solved: "
-                            + "; ".join(clauses) + ".") if clauses else ""             # a sentence, or nothing
+    tot_uns = sum(r["unsolved"] for r in rng.values())
+    keys["RangeMissing"] = (
+        f" Where an integer program for $\\overline\\kappa^\\star$ did not finish ({fint(tot_uns)} edges across "
+        "Tables~\\ref{tab:tightness} and~\\ref{tab:hrg-temp}), entries marked~$^\\dagger$ (and the corresponding "
+        "intervals in the text) give worst-case bounds, enclosing each unsolved edge's width between~$0$ and "
+        "$\\min\\{\\text{relaxation},\\overline\\kappa_{\\rm TQ}\\}-\\underline\\kappa^\\star$."
+    ) if tot_uns else ""
     if plan_.get("measures_max_edges"):
         keys["MeasMaxEdges"] = fint(plan_["measures_max_edges"])
     index.append("RangeMissing: why Table 3 lacks the attainable range of some graphs (the plan's range_max_edges, and "
