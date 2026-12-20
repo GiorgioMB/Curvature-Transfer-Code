@@ -154,7 +154,9 @@ def test_bottleneck_double_star(tmp_path, monkeypatch):
     edges = [(0, 1)] + [(0, 2 + k) for k in range(15)] + [(1, 17 + k) for k in range(15)]
     spec = G.Spec("double star", "test_double_star", "benchmark", lambda s: (32, edges))
     r = S.bottleneck(spec, 1)
-    assert r["m"] == 31 and r["violations"] == 0 and r["kappa_min"] == pytest.approx(-1.75)
+    assert r["m"] == 31 and not any(r["violations"].values()) and r["kappa_min"] == pytest.approx(-1.75)
     for d in r["deltas"].values():
-        assert d["inside"] == 1 and d["bf_miss"] == 0 and d["tq_out"] + d["tq_in"] <= 31
+        assert d["inside"] == 1 and d["bf_miss"] == 0
+        for b in ("tq", "bm", "tlw"):
+            assert d[f"{b}_in"] <= 1 and d[f"{b}_in"] + d[f"{b}_out"] <= 31     # no bound places a pendant edge in it
     assert r["bf_above_kappa"] == 0

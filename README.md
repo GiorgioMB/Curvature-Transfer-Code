@@ -9,8 +9,8 @@ Code of the experiments (Section 7) of
 
 The library `tqbound` computes TQ, the bound of Theorem 5.3, for one-step measures; the attainable range of
 Theorem 5.2; and the baselines BM (Bhattacharya and Mukherjee) and TLW (Tian, Lubberts and Weber), whose theorems
-`tqbound/baselines.py` cites. The native backend (Rust) of [orcut](https://github.com/GiorgioMB/faster-or-curvature)
-(`faster-or-curvature` on PyPI, at the version pinned in `pyproject.toml`) gives the reference curvatures, in integer
+`tqbound/baselines.py` cites. The native backend (Rust) of [faster-or-curvature](https://github.com/GiorgioMB/faster-or-curvature) v1.4.0 (on PyPI,
+pinned in `pyproject.toml`, and imported as `orcut`) gives the reference curvatures, in integer
 arithmetic, and the baseline of every timing; it also computes the bound of the lazy measure in integers
 (`orcut.tq_bound`), screen-then-solve (`orcut.screen`, Algorithm 1), and BF (`orcut.balanced_forman`), which the
 timings use. `main.py` runs every experiment and writes the numbers, tables, and figures that the manuscript reads.
@@ -28,7 +28,7 @@ Appendix C of the paper pins.
 | Table 5: screen-then-solve at ϑ = 0 | `screening` | `orcut.screen`, `orcut.tq_bound` |
 | Figure 5: runtimes | `benchmark` | `orcut.tq_bound`, `orcut.balanced_forman` |
 | Figure 6: every threshold ϑ in [−2, 1] | `sweep` | `tq_general`, `bm_tlw` |
-| Table 6: the over-squashing regime on the node-classification benchmarks (graphs from `experiments/data/make_benchmarks.py`) | `bottleneck` | `orcut.curvature`, `tq_general`, `orcut.balanced_forman` |
+| Table 6: the over-squashing regime on the node-classification benchmarks (graphs from `experiments/data/make_benchmarks.py`) | `bottleneck` | `orcut.curvature`, `tq_general`, `bm_tlw`, `orcut.balanced_forman` |
 | Table 7: dominated edges at temperature 0, against the limit model | `hrg`, `hrglimit` (`experiments/hrg.py`) | `hrg.classes`, `hrg.dominance_zero` |
 | Table 8: temperature at a fixed mean degree | `hrg`, `hrglimit`, `range` | `hrg.classes`, `hrg.dominance_soft`, `attainable_range` |
 | Table 9: the HRGs of Table 3 at every temperature | `hrg`, `range` | `hrg.classes`, `attainable_range` |
@@ -45,7 +45,7 @@ uv sync --frozen --extra experiments --extra dev      # or: pip install -e ".[ex
 uv run python -m pytest -q tests                       # the first run also compiles the Numba kernels
 ```
 
-`tests/test_tq.py` checks the bounds against orcut in integer arithmetic, and that `tq_general` and
+`tests/test_tq.py` checks the bounds against faster-or-curvature in integer arithmetic, and that `tq_general` and
 `orcut.tq_bound`, two implementations of the bound of the lazy measure, agree on every edge. `tests/test_graphs.py` checks that the
 generators are seeded (the same seed gives the same graph, in any process), that they sample the models they
 claim, and that the random graphs of the paper match their pinned hashes. `tests/test_hrg.py` checks the classes of the

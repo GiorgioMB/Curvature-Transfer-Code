@@ -362,37 +362,41 @@ def build():
 # ---- Table 6: the over-squashing regime on the node-classification benchmarks (steps.bottleneck)
 def _bottleneck(keys, rows, index, problems):
     """BottleneckRows and Bottleneck*: Table 6, from results/bottleneck, in the order of graphs.bench_specs; gather
-    refuses to write if TQ misses kappa on an edge."""
+    refuses to write if TQ, BM or TLW misses kappa on an edge."""
     from . import steps as S
     res = {r["tag"]: r for r in _all("bottleneck")}
     rs = [res[s.tag] for s in graphs.bench_specs() if s.tag in res]
     if not rs:
         return
-    problems += [f"bottleneck {r['name']}: TQ misses kappa on {r['violations']} edges" for r in rs if r["violations"]]
-    ds = [str(d) for d in S.BOTTLENECK_DELTAS]
+    problems += [f"bottleneck {r['name']}: {b.upper()} misses kappa on {v} edges"
+                 for r in rs for b, v in r["violations"].items() if v]
+    ds, bounds = [str(d) for d in S.BOTTLENECK_DELTAS], ("bm", "tlw", "tq")
+    names = {"1/4": "Quarter", "1": "One"}
 
     def inside(r, d):
         return 100 * r["deltas"][d]["inside"] / r["m"]
 
-    def decided(r, d):
-        return 100 * (r["deltas"][d]["tq_in"] + r["deltas"][d]["tq_out"]) / r["m"]
+    def decided(r, d, b):
+        return 100 * (r["deltas"][d][f"{b}_in"] + r["deltas"][d][f"{b}_out"]) / r["m"]
 
     rows["BottleneckRows"] = "\n".join(
         f"{r['name']} & {fint(r['m'])} & ${r['kappa_min']:.2f}$ & {f1(100 * r['bf_above_kappa'] / r['m'])} & "
-        + " & ".join(f"{f1(inside(r, d))} & {f1(decided(r, d))}" for d in ds) + " \\\\" for r in rs)
+        + " & ".join(f"{f1(inside(r, d))} & " + " & ".join(f1(decided(r, d, b)) for b in bounds) for d in ds)
+        + " \\\\" for r in rs)
     keys.update(BottleneckGraphs=str(len(rs)), BottleneckKappaMin=f"{min(r['kappa_min'] for r in rs):.2f}",
                 BottleneckBFAboveMax=f1(max(100 * r["bf_above_kappa"] / r["m"] for r in rs)),
-                BottleneckInQuarterMax=f1(max(inside(r, "1/4") for r in rs)),
-                BottleneckInHalfMax=f1(max(inside(r, "1/2") for r in rs)),
-                BottleneckInOneMax=f1(max(inside(r, "1") for r in rs)),
-                BottleneckDecQuarterMin=f1(min(decided(r, "1/4") for r in rs)),
-                BottleneckDecHalfMin=f1(min(decided(r, "1/2") for r in rs)),
-                BottleneckBFMiss=fint(sum(v["bf_miss"] for r in rs for v in r["deltas"].values())))
+                BottleneckBFMiss=fint(sum(v["bf_miss"] for r in rs for v in r["deltas"].values())),
+                BottleneckTQGainOneMax=f1(max(decided(r, "1", "tq") - decided(r, "1", "bm") for r in rs)))
+    for d in ds:
+        keys[f"BottleneckIn{names[d]}Max"] = f1(max(inside(r, d) for r in rs))
+        for b in bounds:
+            keys[f"Bottleneck{b.upper()}{names[d]}Min"] = f1(min(decided(r, d, b) for r in rs))
     index.append("BottleneckRows, Bottleneck*: Table 6, results/bottleneck; non-lazy measure; per graph, the edges, the "
-                 "smallest kappa, the share of edges with BF > kappa, and for delta = 1/4, 1/2, 1 the share of edges "
-                 "with kappa <= -2 + delta and the share whose side of -2 + delta TQ decides (%). InQuarterMax etc.: "
-                 "the largest share in the regime; DecQuarterMin etc.: the smallest share TQ decides; BFMiss: the edges, "
-                 "over all graphs and deltas, that BF puts out of the regime although kappa is in it")
+                 "smallest kappa, the share of edges with BF > kappa, and for delta = 1/4 and 1 the share of edges with "
+                 "kappa <= -2 + delta and the shares for which BM, TLW and TQ decide it (%). In*Max: the largest share in "
+                 "the regime; BM*Min, TLW*Min, TQ*Min: the smallest share a bound decides; TQGainOneMax: the largest "
+                 "difference, in percentage points, between the shares TQ and BM decide at delta = 1; BFMiss: the edges, "
+                 "over all graphs and both deltas, that BF puts out of the regime although kappa is in it")
 
 
 # ---- Tables 7 to 10: the hyperbolic random graphs of Section 7 (experiments/hrg.py)
