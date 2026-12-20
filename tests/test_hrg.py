@@ -4,8 +4,10 @@ is a single point (Lemma 6.1), in integer fractions, for the non-lazy and the la
 Figure 3 is open, with a range that is not a point. The quadrature of the limit model gives the expected degree where
 it is known in closed form, the share of typical edges that meets the condition of Theorem 6.2 (i) is c(alpha), and the
 estimates are monotone in nu. The bound of the proof of Theorem 6.2 (iv) agrees with Monte Carlo, the curves of
-Figure 7 leave the points of Tables 6 and 7 as they are, and Figure 7 is drawn from a smoke run. hyperbolic(zeta=1) is the model of curvature -1, and the radius at T = 1 and the graphs of
-Tables 6 to 8 are pinned."""
+Figure 7 leave the points of Tables 6 and 7 as they are, and Figure 7 is drawn from a smoke run. The simulation of
+dominated or visibly closed typical edges classifies as classes() does on the same points, and its share of dominated
+edges is D_0. hyperbolic(zeta=1) is the model of curvature -1, and the radius at T = 1 and the graphs of
+Tables 6 to 9 are pinned."""
 import math
 import random
 
@@ -178,11 +180,77 @@ def test_limit_figure_from_a_smoke_run(tmp_path, monkeypatch):
     for a in H.CURVE_ALPHAS:
         for T in H.CURVE_TS:
             assert H.limit(f"quick_curve_a{a:g}_T{T:g}", 2_000 if T == 0 else 20)
+    for p in H.closed_points(quick=True):
+        assert H.closed(p["key"], 40)
     assert P.limit_figure() == [str(tmp_path / "figures_paper" / "hrg_limit.pdf")]
     assert (tmp_path / "figures_paper" / "hrg_limit.pdf").stat().st_size > 0
-    keys, index = {}, []
-    P._limit_curves(keys, index)
-    assert keys["HRGBoundCrossNu"] in {"3{,}000", "10{,}000"} and index
+    keys, index, problems = {}, [], []
+    P._limit_curves(keys, index, problems)
+    assert keys["HRGBoundCrossNu"] in {"3{,}000", "10{,}000"} and index and not problems
+    assert keys["HRGClosedSamples"] == "40" and float(keys["HRGClosedUnresolved"]) >= 0
+
+
+def _explicit_typical(alpha, nu, rng):
+    """A typical edge at T = 0 with every point joined to an endpoint, those outside R(p) included."""
+    beta = alpha - 0.5
+    L, G, V = rng.exponential(1 / (2 * beta)), rng.exponential(1 / beta), rng.random()
+    ylo, yhi, delta = L, L + G, V * math.exp((2 * L + G) / 2)
+    lam = 2 * alpha / (math.pi * beta)
+    h = rng.exponential(1 / beta, rng.poisson(nu * lam * math.exp(ylo / 2)))
+    t = (2 * rng.random(len(h)) - 1) * np.exp((ylo + h) / 2)
+    hq = rng.exponential(1 / beta, rng.poisson(nu * lam * math.exp(yhi / 2)))
+    tq = delta + (2 * rng.random(len(hq)) - 1) * np.exp((yhi + hq) / 2)
+    out = np.abs(tq) > np.exp((ylo + hq) / 2)
+    return ylo, yhi, delta, t, h, np.abs(t - delta) <= np.exp((yhi + h) / 2), tq[out], hq[out]
+
+
+def test_classify_typical_agrees_with_classes():
+    """On the same points, the classifier of the simulation and classes() of the native graphs give the same class:
+    the graph on the endpoints (indices 0 and 1, so a tie of degrees gives i = p) and every point joined to one."""
+    rng = np.random.default_rng(7)
+    seen = set()
+    for alpha, nu, reps in ((1.0, 2.0, 120), (0.75, 4.0, 80), (1.5, 12.0, 60)):
+        for _ in range(reps):
+            ylo, yhi, delta, t, h, in_c, tq, hq = _explicit_typical(alpha, nu, rng)
+            if len(t) + len(tq) > 1500:
+                continue
+            X = np.concatenate([[0.0, delta], t, tq]); Y = np.concatenate([[ylo, yhi], h, hq])
+            adj = np.abs(X[:, None] - X[None, :]) <= np.exp((Y[:, None] + Y[None, :]) / 2)
+            np.fill_diagonal(adj, False)
+            g, ge, ip, ix = S.build(len(X), np.argwhere(np.triu(adj, 1)))
+            k = int(np.nonzero((ge[:, 0] == 0) & (ge[:, 1] == 1))[0][0])
+            native = int(H.classes(ip, ix, ge)[0][k])
+            assert H.classify_typical(ylo, yhi, delta, t, h, in_c, len(tq), tq, hq, alpha, True, 10**9) == native
+            seen.add(native)
+    assert seen == {H.DOMINATED, H.VISIBLY_CLOSED, H.OPEN}
+
+
+def test_phi2_zero_and_the_simulated_dominated_share():
+    """phi2_zero, in closed form, is the Phi' of lune_measures; and the simulation's share of dominated typical edges
+    is D_0 of Theorem 6.2 (ii), within five standard errors."""
+    ylo, yhi, delta = np.array([0.3, 0.0, 0.5, 1.0]), np.array([1.2, 2.0, 0.6, 3.0]), np.array([0.4, 3.0, 1.9, 0.0])
+    for alpha in (0.75, 1.0, 1.5):
+        ref = H.lune_measures(ylo, yhi, delta, alpha)[1]
+        got = np.array([H.phi2_zero(a, b, c, alpha) for a, b, c in zip(ylo, yhi, delta)])
+        assert np.allclose(got, ref, rtol=1e-4)
+    for alpha, nu in ((1.0, 1.0), (1.5, 8.0)):
+        r = H.closed_zero(alpha, nu, 3_000, seed=3)
+        D, se, _, _ = H.dominance_zero(alpha, [nu], 100_000, seed=1)
+        assert abs(r["dominated"] - D[0]) < 5 * math.hypot(r["dominated_se"], se[0])
+        assert r["closed"] >= r["dominated"] and r["unresolved"] == 0.0
+
+
+def test_closed_points():
+    """The right of Figure 7: five densities per decade for each alpha, its densities of Table 6 among them."""
+    pts = H.closed_points()
+    for alpha in H.CURVE_ALPHAS:
+        nus = [p["nu"] for p in pts if p["alpha"] == alpha]
+        lo, hi = H.CLOSED_DECADES[alpha]
+        assert min(nus) == pytest.approx(10 ** lo) and max(nus) == pytest.approx(10 ** hi)
+        table = {round(s.nu, 9) for s in G.hrg_specs() if isinstance(s, G.HRGSpec) and s.T == 0 and s.alpha == alpha
+                 and "density" in s.roles}
+        assert table <= set(nus)
+    assert len({p["key"] for p in pts}) == len(pts) and all(p["samples"] == H.CLOSED_SAMPLES for p in pts)
 
 
 # ------------------------------------------------------------------------------------------------- graphs
@@ -237,5 +305,5 @@ PINNED_HRG = {   # tag: (n, m, digest) in the environment of uv.lock
 
 
 def test_pinned_hrg_graphs():
-    """The graphs of Tables 6 to 8."""
+    """The graphs of Tables 6 to 9."""
     assert {s.tag: (n, len(E), G.digest(n, E)) for s in G.HRG for n, E in [G.load(s)]} == PINNED_HRG

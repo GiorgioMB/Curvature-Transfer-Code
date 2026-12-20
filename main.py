@@ -22,7 +22,7 @@ Each job of an array runs a batch of tasks, about half an hour of work. Every ta
 unless --force, or until forget deletes it) and records its provenance in results/_tasks/
 (times, cores, memory, node, processor, cluster, Slurm ids, versions), which feeds the code availability
 statement. experiments/steps.py says what each task computes, and experiments/hrg.py what the tasks of the hyperbolic
-random graphs of Section 7 compute (Tables 6 to 8 and Figure 7).
+random graphs of Section 7 compute (Tables 6 to 9 and Figure 7).
 """
 import argparse
 import glob
@@ -86,8 +86,9 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
 
 def hrg_tasks(quick=False, range_chunk_edges=500):
     """The tasks of Section 7: the classes of every graph of graphs.hrg_specs, the attainable range of those whose
-    table reports it (the HRGs of Table 3 included, whatever --only and --range-max-edges, since Table 7 reports
-    every edge), and the limit model (the points of Tables 6 and 7, and the curves of Figure 7). plan leaves out the
+    table reports it (the HRGs of Table 3 included, whatever --only and --range-max-edges, since Tables 7 and 8 report
+    every edge), and the limit model (the points of Tables 6 and 7, and the curves of Figure 7, among them the
+    simulated share of dominated or visibly closed edges). plan leaves out the
     tasks that the rest of the plan already holds."""
     out = []
     for s in graphs.hrg_specs(quick):
@@ -95,7 +96,8 @@ def hrg_tasks(quick=False, range_chunk_edges=500):
         if getattr(s, "attainable", False) or s.group == "random":
             K = max(1, math.ceil(len(graphs.load(s)[1]) / range_chunk_edges))
             out += [("range", s.tag, str(c), str(K)) for c in range(K)]
-    return out + [("hrglimit", p["key"], str(p["samples"])) for p in H.limit_points(quick)]
+    return out + [("hrglimit", p["key"], str(p["samples"])) for p in H.limit_points(quick)] \
+        + [("hrgclosed", p["key"], str(p["samples"])) for p in H.closed_points(quick)]
 
 
 def read_list(path):
@@ -148,7 +150,7 @@ def forget(task_list, unsolved=False, write=None):
 
 # Estimated seconds of a task never run before (a task that started and did not finish counts as long)
 DEFAULT_SECONDS = {"tightness": 60, "range": 600, "measures": 300, "kstar": 300, "benchmark": 300,
-                   "screening": 7200, "sweep": 7200, "hrg": 120, "hrglimit": 600}
+                   "screening": 7200, "sweep": 7200, "hrg": 120, "hrglimit": 600, "hrgclosed": 3600}
 
 
 def _marker(t):
@@ -327,6 +329,8 @@ def _dispatch(t, threads, reps, limit, budget, force, resolve=False):
         return H.classify(_spec(t[1]), force)
     if step == "hrglimit":
         return H.limit(t[1], int(t[2]), force)
+    if step == "hrgclosed":
+        return H.closed(t[1], int(t[2]), force)
     if step not in ("tightness", "kstar", "screening", "sweep"):
         raise ValueError(f"unknown task {t}")
     tag = t[-1]

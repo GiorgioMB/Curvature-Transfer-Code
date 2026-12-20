@@ -5,7 +5,7 @@ component.
   REGISTRY   the random graphs and real networks of Tables 3 and 4 (and of the paragraph after Theorem 5.2)
   LARGE      the networks of Table 5 and Figure 5, downloaded once into experiments/data/large/
   FAMILIES   the four random families of Figure 4
-  HRG        the hyperbolic random graphs of Tables 6 to 8, with every edge (the theorems of Section 6 count every
+  HRG        the hyperbolic random graphs of Tables 6 to 9, with every edge (the theorems of Section 6 count every
              edge), except the small-disk ones, which are like those of Table 3
 """
 import csv
@@ -370,7 +370,7 @@ def digest(n, E):
 # --------------------------------------------------------------- the hyperbolic random graphs of Section 7
 @dataclass(frozen=True)
 class HRGSpec:
-    """A graph hyperbolic(n, R, alpha, T, seed, zeta) of Tables 6 to 8."""
+    """A graph hyperbolic(n, R, alpha, T, seed, zeta) of Tables 6 to 9."""
     name: str                                     # name in the results
     tag: str                                      # file name in results/
     n: int

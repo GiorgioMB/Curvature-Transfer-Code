@@ -333,17 +333,17 @@ def build():
     ck, cidx, cprob = compute_keys()
     keys.update(ck); index += cidx; problems += cprob
     _hrg(keys, rows, index, problems)
-    _limit_curves(keys, index)
+    _limit_curves(keys, index, problems)
     return keys, rows, index, problems
 
 
-# ---- Tables 6 to 8: the hyperbolic random graphs of Section 7 (experiments/hrg.py)
+# ---- Tables 6 to 9: the hyperbolic random graphs of Section 7 (experiments/hrg.py)
 _T_NAMES = {0.0: "Zero", 0.25: "Quarter", 0.5: "Half", 0.75: "ThreeQ", 0.9: "NineT", 1.0: "One"}
 _FRACTIONS = {0.75: "3/4"}
 
 
 def _hrg(keys, rows, index, problems):
-    """The keys of Tables 6 to 8, from results/hrg, hrglimit, range and hrgcheck; none before the classes exist."""
+    """The keys of Tables 6 to 9, from results/hrg, hrglimit, range and hrgcheck; none before the classes exist."""
     cls = {r["tag"]: r for r in _all("hrg")}
     lim = {r["key"]: r for r in _all("hrglimit")}
     rng = {r["tag"]: r for r in _all("range")}
@@ -402,7 +402,7 @@ def _hrg(keys, rows, index, problems):
             keys[f"HRGMCSamples{suffix}"] = fnum(min(r["samples"] for r in pts))
             keys[f"HRGLimitSE{suffix}"] = f"{100 * max(max(r['se']) for r in pts):.2g}"
 
-    # Table 7, top: temperature at the mean degree of T = 0
+    # Table 7: temperature at the mean degree of T = 0
     temp = sorted(graphs_of("temperature"), key=lambda s: s.T)
     lines = []
     for s in temp:
@@ -424,7 +424,7 @@ def _hrg(keys, rows, index, problems):
     if 1.0 in by_T:
         keys.update(HRGTOneR=f"{graphs.T_ONE_R:.2f}", HRGTOneNu=f"{graphs.NU_ONE:.2f}")
 
-    # Table 8: the growth of the mean degree with n at T = 1
+    # Table 9: the growth of the mean degree with n at T = 1
     grow = sorted(graphs_of("growth"), key=lambda s: s.n)
     rows["HRGTOneRows"] = "\n".join(
         f"$n={fnum(s.n)}$ & {f1(cls[s.tag]['mean_degree'])} & {share(cls[s.tag], 'dominated')} & "
@@ -435,7 +435,7 @@ def _hrg(keys, rows, index, problems):
                     HRGTOneDegLarge=f1(b["mean_degree"]), HRGTOneDominatedSmall=share(a, "dominated"),
                     HRGTOneDominatedLarge=share(b, "dominated"))
 
-    # Table 7, bottom: the small disk of Table 3 at five temperatures
+    # Table 8: the small disk of Table 3 at five temperatures
     disk = {T: graphs.spec(name) for T, name in graphs.SMALL_DISK.items()}
     disk.update({s.T: s for s in graphs_of("small disk")})
     disk = {T: s for T, s in sorted(disk.items()) if s.tag in cls}
@@ -443,7 +443,7 @@ def _hrg(keys, rows, index, problems):
     for T, s in disk.items():
         c = cls[s.tag]
         point, width = attainable(s.tag, "$^\\dagger$")
-        lines.append(f"$T={T:g}$ & & {c['mean_degree']:.0f} & {share(c, 'open_pairs')} & {share(c, 'dominated')} & "
+        lines.append(f"$T={T:g}$ & {c['mean_degree']:.0f} & {share(c, 'open_pairs')} & {share(c, 'dominated')} & "
                      f"{share(c, 'visibly_closed')} & {share(c, 'open')} & {point} & {width} \\\\")
         name = _T_NAMES.get(T)
         if name in ("Zero", "Half", "One"):
@@ -461,7 +461,7 @@ def _hrg(keys, rows, index, problems):
         keys.update(HRGLargeDiskN=fnum(large[0].n), HRGLargeDiskNu=f"{large[0].nu:g}", HRGLargeDiskR=f"{large[0].R:.1f}")
         keys.update({f"HRGLargeDiskOpen{_T_NAMES[s.T]}": share(cls[s.tag], "open") for s in large})
     keys["HRGUnsolved"] = fint(sum(rng[s.tag]["unsolved"] for s in [*temp, *disk.values()] if s.tag in rng))
-    index.append("HRG*: Tables 6 to 8, experiments/hrg.py. Dominated, visibly closed, open: results/hrg, the classes of "
+    index.append("HRG*: Tables 6 to 9, experiments/hrg.py. Dominated, visibly closed, open: results/hrg, the classes of "
                  "every edge from its local data (shares of all edges, in %); open pairs: the mean over open edges of the "
                  "share of the pairs of U_i x U_j that are open; mean degree: 2m over the vertices with an edge. D_0, "
                  "D_T: results/hrglimit, Monte Carlo over typical edges of the limit model; HRGLimitSE*: the largest "
@@ -555,29 +555,81 @@ def _curves():
     return {}
 
 
-def _limit_curves(keys, index):
+def _closed():
+    """The points closed_* of results/hrgclosed by alpha, sorted by density, or those of a smoke run if there are none."""
+    pts = _all("hrgclosed")
+    for prefix in ("closed_", "quick_closed_"):
+        got = sorted((r for r in pts if r["key"].startswith(prefix)), key=lambda r: r["nu"])
+        if got:
+            out = {}
+            for r in got:
+                out.setdefault(r["alpha"], []).append(r)
+            return out
+    return {}
+
+
+def _d0_at(alpha, nu):
+    """D_0 and its standard error at (alpha, nu) from a point of results/hrglimit that holds nu, or None."""
+    for r in _all("hrglimit"):
+        if r["T"] == 0 and r["alpha"] == alpha:
+            for k, x in enumerate(r["nus"]):
+                if abs(x - nu) <= 1e-6 * max(1.0, nu):
+                    return r["D"][k], r["se"][k]
+    return None
+
+
+def _limit_curves(keys, index, problems):
     """HRGBoundCrossNu: the smallest density of the grid at which, for alpha = 1 and T = 0, the bound of the proof
-    of Theorem 6.2 (iv) on the share of dominated or visibly closed edges reaches D_0."""
+    of Theorem 6.2 (iv) on the share of dominated or visibly closed edges reaches D_0. HRGClosed*: the simulated share
+    of dominated or visibly closed edges of the right of Figure 7, whose share of dominated edges must agree with D_0
+    within five standard errors, or gather refuses to write."""
     r = _curves().get((1.0, 0.0))
-    if not r or "at_most_two" not in r:
+    if r and "at_most_two" in r:
+        bound, d = 1 - 2 * np.array(r["at_most_two"]), np.array(r["D"])
+        above = np.nonzero(bound >= d)[0]
+        if len(above):
+            keys["HRGBoundCrossNu"] = fsig(r["nus"][above[0]])
+        index.append("HRGBoundCrossNu: results/hrglimit/curve_a1_T0; the first density of the grid (one significant "
+                     "figure) at which 1 - 2 P(Q holds at most two points), the bound of the proof of Theorem 6.2 (iv), "
+                     "is at least D_0")
+    clo = _closed()
+    if not clo:
         return
-    bound, d = 1 - 2 * np.array(r["at_most_two"]), np.array(r["D"])
-    above = np.nonzero(bound >= d)[0]
-    if len(above):
-        keys["HRGBoundCrossNu"] = fsig(r["nus"][above[0]])
-    index.append("HRGBoundCrossNu: Figure 7, results/hrglimit/curve_a1_T0; the first density of the grid (one "
-                 "significant figure) at which 1 - 2 P(Q holds at most two points), the bound of the proof of "
-                 "Theorem 6.2 (iv), is at least D_0. Figure 7: the points curve_* of results/hrglimit (D_0, D_T, and at "
-                 "T = 0 at_most_two, by quadrature) and the classes of the native HRGs of Tables 6 and 7 (results/hrg)")
+    allp = [q for rs in clo.values() for q in rs]
+    from . import hrg as H
+    keys.update(HRGClosedSamples=fnum(min(q["samples"] for q in allp)), HRGClosedCap=fnum(H.CLOSED_CAP),
+                HRGClosedSE=f"{100 * max(q['closed_se'] for q in allp):.2g}",
+                HRGClosedUnresolved=f"{100 * max(q['unresolved'] for q in allp):.2g}")
+    for q in allp:
+        d0 = _d0_at(q["alpha"], q["nu"])
+        if d0 and abs(q["dominated"] - d0[0]) > 5 * math.hypot(math.sqrt(d0[0] * (1 - d0[0]) / q["samples"]), d0[1]) \
+                + 1 / q["samples"]:                          # the standard error if the share is D_0; continuity
+            problems.append(f"hrgclosed {q['key']}: the simulated share of dominated edges, {q['dominated']:.4f}, is "
+                            f"not within five standard errors of D_0 = {d0[0]:.4f}")
+    cls = {c["tag"]: c for c in _all("hrg")}
+    dev = []
+    for s in graphs.HRG:
+        if s.tag in cls and s.T == 0 and "density" in s.roles and s.alpha == 1:
+            q = next((q for q in clo.get(s.alpha, []) if abs(q["nu"] - s.nu) <= 1e-6 * max(1.0, s.nu)), None)
+            if q:
+                dev.append(abs(cls[s.tag]["dominated"] + cls[s.tag]["visibly_closed"] - q["closed"]))
+    if dev:
+        keys["HRGClosedMaxDev"] = f1(100 * max(dev))
+    index.append("HRGClosedSamples, HRGClosedSE, HRGClosedUnresolved, HRGClosedCap: Figure 7 right, results/hrgclosed; "
+                 "typical edges per density, the largest standard error (percentage points), and the largest share (%) "
+                 "of typical edges left unresolved (more than HRGClosedCap points joined to the lower endpoint), which the shares "
+                 "leave out. HRGClosedMaxDev: the largest difference (percentage points), over the native HRGs of "
+                 "Table 6 with alpha = 1, between their share of dominated or visibly closed edges and the simulation at "
+                 "their density. Figure 7: the points curve_* of results/hrglimit (D_0, D_T), the points closed_* of "
+                 "results/hrgclosed, and the classes of the native HRGs of Tables 6 and 7 (results/hrg)")
 
 
 def limit_figure():
     """Figure 7: the limit model over the density. Left: D_0 (solid) and D_{1/2} (dashed) for each alpha of
     hrg.CURVE_ALPHAS, c(alpha) dotted, and the share of dominated edges of the native HRGs of Table 6 (filled) and of
-    Table 7 at T = 1/2 (open). Right, T = 0: two lower bounds of the limit model on the share of dominated or visibly
-    closed edges, D_0 (dash-dot) and the bound of the proof of Theorem 6.2 (iv) (solid), and that share in the native
-    HRGs of Table 6."""
-    cur = _curves()
+    Table 7 at T = 1/2 (open). Right, T = 0: the share of dominated or visibly closed edges, simulated in the limit
+    model (solid; hrg.closed_zero), its dominated part D_0 (dash-dot), and that share in the native HRGs of Table 6."""
+    cur, clo = _curves(), _closed()
     if not cur:
         return []
     from matplotlib.lines import Line2D
@@ -593,8 +645,8 @@ def limit_figure():
         if zero:
             axes[0].plot(zero["nus"], 100 * np.array(zero["D"]), color=col, lw=1)
             axes[1].plot(zero["nus"], 100 * np.array(zero["D"]), color=col, lw=1, ls="-.")
-            if "at_most_two" in zero:
-                axes[1].plot(zero["nus"], 100 * np.clip(1 - 2 * np.array(zero["at_most_two"]), 0, None), color=col, lw=1)
+        if clo.get(a):
+            axes[1].plot([q["nu"] for q in clo[a]], [100 * q["closed"] for q in clo[a]], color=col, lw=1)
         if half:
             axes[0].plot(half["nus"], 100 * np.array(half["D"]), color=col, lw=1, ls="--")
         for s in native:
@@ -612,12 +664,13 @@ def limit_figure():
                                      Line2D([], [], color="0.3", lw=1, ls="--", label="$T=1/2$"),
                                      Line2D([], [], color="0.3", ls="", marker="o", ms=3.5, label="native HRG")],
                    fontsize=6.5, frameon=False, loc="upper right")
-    axes[1].legend(handles=[Line2D([], [], color="0.3", lw=1, ls="-.", label="$D_0$"),
-                            Line2D([], [], color="0.3", lw=1, label=r"$1-2\,P(|Q|\leq 2)$"),
+    axes[1].legend(handles=[Line2D([], [], color="0.3", lw=1, label="limit model"),
+                            Line2D([], [], color="0.3", lw=1, ls="-.", label="$D_0$"),
                             Line2D([], [], color="0.3", ls="", marker="o", ms=3.5, label="native HRG")],
                    fontsize=6.5, frameon=False, loc="lower left", bbox_to_anchor=(0.0, 0.04))
-    for ax, title in zip(axes, ("dominated", "dominated or visibly closed")):
-        ax.set_xscale("log"); ax.set_xlim(10.0 ** H.CURVE_DECADES[0], 10.0 ** H.CURVE_DECADES[1]); ax.set_ylim(0, 102)
+    tops = (H.CURVE_DECADES[1], max(hi for _, hi in H.CLOSED_DECADES.values()) + 0.6)
+    for ax, title, top in zip(axes, ("dominated", "dominated or visibly closed"), tops):
+        ax.set_xscale("log"); ax.set_xlim(10.0 ** H.CURVE_DECADES[0], 10.0 ** top); ax.set_ylim(0, 102)
         ax.set_xlabel(r"density $\nu$"); ax.set_title(title, fontsize=9); ax.grid(True, lw=0.3, alpha=0.5)
     axes[0].set_ylabel("edges (%)")
     fig.tight_layout()
