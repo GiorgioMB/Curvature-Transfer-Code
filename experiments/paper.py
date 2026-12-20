@@ -385,17 +385,17 @@ def _bottleneck(keys, rows, index, problems):
         + " \\\\" for r in rs)
     keys.update(BottleneckGraphs=str(len(rs)), BottleneckKappaMin=f"{min(r['kappa_min'] for r in rs):.2f}",
                 BottleneckBFAboveMax=f1(max(100 * r["bf_above_kappa"] / r["m"] for r in rs)),
-                BottleneckBFMiss=fint(sum(v["bf_miss"] for r in rs for v in r["deltas"].values())),
-                BottleneckTQGainOneMax=f1(max(decided(r, "1", "tq") - decided(r, "1", "bm") for r in rs)))
+                BottleneckBFMiss=fint(sum(v["bf_miss"] for r in rs for v in r["deltas"].values())))
     for d in ds:
         keys[f"BottleneckIn{names[d]}Max"] = f1(max(inside(r, d) for r in rs))
+        keys[f"BottleneckTQGain{names[d]}Max"] = f1(max(decided(r, d, "tq") - decided(r, d, "bm") for r in rs))
         for b in bounds:
             keys[f"Bottleneck{b.upper()}{names[d]}Min"] = f1(min(decided(r, d, b) for r in rs))
     index.append("BottleneckRows, Bottleneck*: Table 6, results/bottleneck; non-lazy measure; per graph, the edges, the "
                  "smallest kappa, the share of edges with BF > kappa, and for delta = 1/4 and 1 the share of edges with "
                  "kappa <= -2 + delta and the shares for which BM, TLW and TQ decide it (%). In*Max: the largest share in "
-                 "the regime; BM*Min, TLW*Min, TQ*Min: the smallest share a bound decides; TQGainOneMax: the largest "
-                 "difference, in percentage points, between the shares TQ and BM decide at delta = 1; BFMiss: the edges, "
+                 "the regime; BM*Min, TLW*Min, TQ*Min: the smallest share a bound decides; TQGain*Max: the largest "
+                 "difference over the graphs, in percentage points, between the shares TQ and BM decide; BFMiss: the edges, "
                  "over all graphs and both deltas, that BF puts out of the regime although kappa is in it")
 
 
