@@ -190,6 +190,16 @@ def test_limit_figure_from_a_smoke_run(tmp_path, monkeypatch):
     assert keys["HRGClosedSamples"] == "40" and float(keys["HRGClosedUnresolved"]) >= 0
 
 
+def test_range_missing():
+    """The sentence on unsolved integer programs: nothing without them, the tables that hold them otherwise."""
+    from experiments import paper as P
+    assert P.range_missing(0, [("tab:tightness", 0)]) == ""
+    one = P.range_missing(547, [("tab:tightness", 0), ("tab:hrg-temp", 547)])
+    assert "on 547 edges (all in Table~\\ref{tab:hrg-temp})" in one and "$^\\dagger$" in one
+    two = P.range_missing(3254, [("tab:tightness", 2707), ("tab:hrg-temp", 547), ("tab:hrg-small", 0)])
+    assert "(2,707 in Table~\\ref{tab:tightness} and 547 in Table~\\ref{tab:hrg-temp})" in two and "hrg-small" not in two
+
+
 def _explicit_typical(alpha, nu, rng):
     """A typical edge at T = 0 with every point joined to an endpoint, those outside R(p) included."""
     beta = alpha - 0.5

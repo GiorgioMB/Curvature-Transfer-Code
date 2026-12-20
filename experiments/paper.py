@@ -40,6 +40,24 @@ def fw(x):
     """A mean width: 0 if every edge has width 0, and <0.001 if it is positive but rounds to 0.000."""
     return "0" if x == 0 else "<0.001" if x < 0.0005 else f"{x:.3f}"
 
+def range_missing(total, per_table):
+    """The sentence RangeMissing of Section 7: where the integer program for the upper end did not finish, what the
+    entries marked with a dagger give. per_table: (label, number of such edges) for each table that reports them."""
+    if not total:
+        return ""
+    parts = [f"{fint(n)} in Table~\\ref{{{lab}}}" for lab, n in per_table if n]
+    if len(parts) == 1:
+        parts = [f"all in Table~\\ref{{{next(lab for lab, n in per_table if n)}}}"]
+    return (f" The upper end $\\overline\\kappa^\\star$ comes from one integer program per edge, which ran with a time "
+            f"limit and did not finish on {fint(total)} edges ({_join(parts)}). On such an edge the lower end "
+            "$\\underline\\kappa^\\star$, a minimum cut, is still exact, and $\\overline\\kappa^\\star$ lies between "
+            "it and the smaller of two upper bounds that need no integer program: the relaxation without free degrees "
+            "and $\\overline\\kappa_{\\rm TQ}$. Entries marked~$^\\dagger$, and the matching intervals in the text, "
+            "give the range that these bounds leave for each statistic: an unsolved edge counts at one end as a "
+            "single point of width~$0$ with a settled sign, and at the other as no single point, as wide as the bounds "
+            "allow, and with a settled sign only if $\\underline\\kappa^\\star\\ge0$ or TQ settles it.")
+
+
 def _bracket(lo, hi, fmt, mark=""):
     a, b = fmt(lo), fmt(hi)
     return f"{a}{mark}" if a == b else f"{a}--{b}{mark}"
@@ -203,12 +221,15 @@ def build():
     except OSError:
         plan_ = {}
     tot_uns = sum(r["unsolved"] for r in rng.values())
-    keys["RangeMissing"] = (
-        f" Where an integer program for $\\overline\\kappa^\\star$ did not finish ({fint(tot_uns)} edges across "
-        "Tables~\\ref{tab:tightness} and~\\ref{tab:hrg-temp}), entries marked~$^\\dagger$ (and the corresponding "
-        "intervals in the text) give worst-case bounds, enclosing each unsolved edge's width between~$0$ and "
-        "$\\min\\{\\text{relaxation},\\overline\\kappa_{\\rm TQ}\\}-\\underline\\kappa^\\star$."
-    ) if tot_uns else ""
+    disk_tags = {graphs.spec(name).tag for name in graphs.SMALL_DISK.values()} \
+        | {s.tag for s in graphs.HRG if "small disk" in s.roles}
+    per_table = [("tab:tightness", {r["tag"] for r in tight}),
+                 ("tab:hrg-temp", {s.tag for s in graphs.HRG if "temperature" in s.roles}), ("tab:hrg-small", disk_tags)]
+    keys["RangeMissing"] = range_missing(tot_uns, [(lab, sum(rng[t]["unsolved"] for t in tags if t in rng))
+                                                   for lab, tags in per_table])
+    index.append("RangeMissing: a sentence, or nothing if every integer program finished; the number of edges whose "
+                 "upper end did not finish, by table (results/range, unsolved), and how the entries marked with a "
+                 "dagger bracket them (steps.merge_range: range_sign_lo/hi, range_width_lo/hi)")
     if plan_.get("measures_max_edges"):
         keys["MeasMaxEdges"] = fint(plan_["measures_max_edges"])
     index.append("RangeMissing: why Table 3 lacks the attainable range of some graphs (the plan's range_max_edges, and "
