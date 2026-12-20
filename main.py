@@ -22,7 +22,7 @@ Each job of an array runs a batch of tasks, about half an hour of work. Every ta
 unless --force, or until forget deletes it) and records its provenance in results/_tasks/
 (times, cores, memory, node, processor, cluster, Slurm ids, versions), which feeds the code availability
 statement. experiments/steps.py says what each task computes, and experiments/hrg.py what the tasks of the hyperbolic
-random graphs of Section 7 compute (Tables 6 to 9 and Figure 7).
+random graphs of Section 7 compute (Tables 7 to 10 and Figure 7).
 """
 import argparse
 import glob
@@ -70,6 +70,7 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
         swept = [t for t in nets if t[0] == "registry" or next(s for s in graphs.LARGE if s.tag == t[1]).sweep]
         timing += [("screening", *t) for t in nets] + [("sweep", *t) for t in swept]
         timing += [("benchmark", f, str(n)) for f in graphs.FAMILIES for n in sizes or (BENCH_SIZES_QUICK if quick else BENCH_SIZES)]
+        compute += [("bottleneck", s.tag) for s in graphs.bench_specs(quick) if not only or s.name in only or s.tag in only]
     if hrg != "without":
         planned = set(compute)
         compute += [t for t in hrg_tasks(quick, range_chunk_edges) if t not in planned]
@@ -86,8 +87,8 @@ def plan(quick=False, only=None, range_chunk_edges=500, range_max_edges=None, me
 
 def hrg_tasks(quick=False, range_chunk_edges=500):
     """The tasks of Section 7: the classes of every graph of graphs.hrg_specs, the attainable range of those whose
-    table reports it (the HRGs of Table 3 included, whatever --only and --range-max-edges, since Tables 7 and 8 report
-    every edge), and the limit model (the points of Tables 6 and 7, and the curves of Figure 7, among them the
+    table reports it (the HRGs of Table 3 included, whatever --only and --range-max-edges, since Tables 8 and 9 report
+    every edge), and the limit model (the points of Tables 7 and 8, and the curves of Figure 7, among them the
     simulated share of dominated or visibly closed edges). plan leaves out the
     tasks that the rest of the plan already holds."""
     out = []
@@ -150,7 +151,7 @@ def forget(task_list, unsolved=False, write=None):
 
 # Estimated seconds of a task never run before (a task that started and did not finish counts as long)
 DEFAULT_SECONDS = {"tightness": 60, "range": 600, "measures": 300, "kstar": 300, "benchmark": 300,
-                   "screening": 7200, "sweep": 7200, "hrg": 120, "hrglimit": 600, "hrgclosed": 3600}
+                   "screening": 7200, "sweep": 7200, "hrg": 120, "hrglimit": 600, "hrgclosed": 3600, "bottleneck": 120}
 
 
 def _marker(t):
@@ -331,6 +332,8 @@ def _dispatch(t, threads, reps, limit, budget, force, resolve=False):
         return H.limit(t[1], int(t[2]), force)
     if step == "hrgclosed":
         return H.closed(t[1], int(t[2]), force)
+    if step == "bottleneck":
+        return S.bottleneck(_spec(t[1]), threads, force)
     if step not in ("tightness", "kstar", "screening", "sweep"):
         raise ValueError(f"unknown task {t}")
     tag = t[-1]

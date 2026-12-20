@@ -4,10 +4,10 @@ is a single point (Lemma 6.1), in integer fractions, for the non-lazy and the la
 Figure 3 is open, with a range that is not a point. The quadrature of the limit model gives the expected degree where
 it is known in closed form, the share of typical edges that meets the condition of Theorem 6.2 (i) is c(alpha), and the
 estimates are monotone in nu. The bound of the proof of Theorem 6.2 (iv) agrees with Monte Carlo, the curves of
-Figure 7 leave the points of Tables 6 and 7 as they are, and Figure 7 is drawn from a smoke run. The simulation of
+Figure 7 leave the points of Tables 7 and 8 as they are, and Figure 7 is drawn from a smoke run. The simulation of
 dominated or visibly closed typical edges classifies as classes() does on the same points, and its share of dominated
 edges is D_0. hyperbolic(zeta=1) is the model of curvature -1, and the radius at T = 1 and the graphs of
-Tables 6 to 9 are pinned."""
+Tables 7 to 10 are pinned."""
 import math
 import random
 
@@ -159,7 +159,7 @@ def test_at_most_two_matches_monte_carlo():
 
 def test_the_curves_are_points_of_their_own():
     """Figure 7: a point per alpha and T of the curves, on the grid of curve_nus, under keys that leave the points of
-    Tables 6 and 7, and so their outputs, as they are."""
+    Tables 7 and 8, and so their outputs, as they are."""
     tables = {False: {"a0.75_T0", "a1_T0", "a1_T0.25", "a1_T0.5", "a1_T0.75", "a1_T0.9"}, True: {"quick_a1_T0", "quick_a1_T0.5"}}
     for quick in (False, True):
         pts, pre, n = {p["key"]: p for p in H.limit_points(quick)}, "quick_" if quick else "", H.SAMPLES_QUICK if quick else H.SAMPLES
@@ -251,7 +251,7 @@ def test_phi2_zero_and_the_simulated_dominated_share():
 
 
 def test_closed_points():
-    """The right of Figure 7: five densities per decade for each alpha, its densities of Table 6 among them."""
+    """The right of Figure 7: five densities per decade for each alpha, its densities of Table 7 among them."""
     pts = H.closed_points()
     for alpha in H.CURVE_ALPHAS:
         nus = [p["nu"] for p in pts if p["alpha"] == alpha]
@@ -284,7 +284,7 @@ def test_zeta_one_is_curvature_minus_one():
 
 
 def test_radius_at_temperature_one():
-    """T_ONE_R gives, at T = 1, the mean degree of the graph of Table 7 at T = 0 (hrg.calibrate_radius)."""
+    """T_ONE_R gives, at T = 1, the mean degree of the graph of Table 8 at T = 0 (hrg.calibrate_radius)."""
     zero = next(s for s in G.HRG if "temperature" in s.roles and s.T == 0)
     assert H.calibrate_radius(10_000, 1.0, 1.0, 1, H.mean_degree(*G.load(zero))) == G.T_ONE_R
 
@@ -315,5 +315,5 @@ PINNED_HRG = {   # tag: (n, m, digest) in the environment of uv.lock
 
 
 def test_pinned_hrg_graphs():
-    """The graphs of Tables 6 to 9."""
+    """The graphs of Tables 7 to 10."""
     assert {s.tag: (n, len(E), G.digest(n, E)) for s in G.HRG for n, E in [G.load(s)]} == PINNED_HRG

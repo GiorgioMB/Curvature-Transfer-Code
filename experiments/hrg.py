@@ -1,13 +1,13 @@
 """The experiments of Section 7 on hyperbolic random graphs (Section 6), one function per task. main.py plans them
 with the rest; --hrg without leaves them out, and --hrg only plans them alone.
 
-  hrg       (graph)          dominated, visibly closed and open edges, and the open pairs           Tables 6 to 9
+  hrg       (graph)          dominated, visibly closed and open edges, and the open pairs           Tables 7 to 10
   hrglimit  (point)          the limit model: D_0 or D_T by Monte Carlo over typical edges, and at
-                             T = 0 the share of them that meets the condition of Theorem 6.2 (i)    Tables 6, 7
+                             T = 0 the share of them that meets the condition of Theorem 6.2 (i)    Tables 7, 8
                              and the bound of the proof of Theorem 6.2 (iv); the points curve_*
                              give the same on a grid of densities                                   Figure 7
   range     (graph, chunk)   the attainable range of every edge, non-lazy measure, as for Table 3
-                             (steps.range_chunk)                                                    Tables 7, 8
+                             (steps.range_chunk)                                                    Tables 8, 9
   hrgclosed (point)          the limit model at T = 0: the share of typical edges that are dominated
                              or visibly closed, simulating the points joined to their endpoints      Figure 7
 
@@ -43,7 +43,7 @@ from . import graphs, steps as S
 DOMINATED, VISIBLY_CLOSED, OPEN = 0, 1, 2
 SAMPLES = {"zero": 1_000_000, "soft": 20_000}           # typical edges per task, at T = 0 and at T > 0
 SAMPLES_QUICK = {"zero": 20_000, "soft": 200}
-CURVE_ALPHAS = (0.75, 1.0, 1.5)                          # Figure 7: alpha = 3/4 and 1 are those of Table 6
+CURVE_ALPHAS = (0.75, 1.0, 1.5)                          # Figure 7: alpha = 3/4 and 1 are those of Table 7
 CURVE_TS = (0.0, 0.5)
 CURVE_DECADES = (-2, 6)                                  # nu from 1e-2 to 1e6, ten per decade (--quick: two)
 CLOSED_DECADES = {0.75: (-2.0, 1.8), 1.0: (-2.0, 2.4), 1.5: (-2.0, 2.4)}   # Figure 7, right: five per decade; for
@@ -297,8 +297,8 @@ def dominance_soft(alpha, nus, T, samples, seed=0, ky=121, kt=1601):
 
 
 def limit_points(quick=False):
-    """The tasks of the limit model: D_0 at the densities of each alpha of Table 6, and D_T at each temperature
-    0 < T < 1 of Table 7 with the density of its graph. Keys a<alpha>_T<T>. The graphs have curvature -1 (zeta = 1,
+    """The tasks of the limit model: D_0 at the densities of each alpha of Table 7, and D_T at each temperature
+    0 < T < 1 of Table 8 with the density of its graph. Keys a<alpha>_T<T>. The graphs have curvature -1 (zeta = 1,
     or alpha = 1), as the limit model assumes. The curves of Figure 7 are points of their own, keys
     curve_a<alpha>_T<T> on the densities of curve_nus, so that the tasks of the tables keep their outputs."""
     pts = {}
@@ -546,7 +546,7 @@ def closed_zero(alpha, nu, samples, seed=0, cap=CLOSED_CAP):
 
 def closed_points(quick=False):
     """The tasks of the right of Figure 7: one per alpha of CURVE_ALPHAS and density, on five densities per decade
-    over CLOSED_DECADES[alpha] (--quick: one) and at the densities of Table 6 for that alpha. Keys
+    over CLOSED_DECADES[alpha] (--quick: one) and at the densities of Table 7 for that alpha. Keys
     closed_a<alpha>_nu<nu>."""
     per = 1 if quick else 5
     pts = []

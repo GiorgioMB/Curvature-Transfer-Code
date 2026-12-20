@@ -143,3 +143,18 @@ def test_screen_then_solve_matches_full_evaluation():
             a, b = Fraction(theta).numerator, Fraction(theta).denominator
             truth = b * (r["w1_den"].astype(object) - r["w1_num"].astype(object)) < a * r["w1_den"].astype(object)
             assert np.array_equal(out["below"], np.asarray(truth, bool))
+
+
+def test_bottleneck_double_star(tmp_path, monkeypatch):
+    """Two centers with 15 leaves each: the central edge has kappa = -2 + 4/16, on the threshold of delta = 1/4 and so in
+    the regime for every delta (decided in integers), and BF equals kappa there; the pendant edges have kappa = 0, and
+    BF puts them out of the regime, where they are, so it misses nothing."""
+    from experiments import graphs as G, steps as S
+    monkeypatch.setattr(S, "RESULTS", str(tmp_path / "results"))
+    edges = [(0, 1)] + [(0, 2 + k) for k in range(15)] + [(1, 17 + k) for k in range(15)]
+    spec = G.Spec("double star", "test_double_star", "benchmark", lambda s: (32, edges))
+    r = S.bottleneck(spec, 1)
+    assert r["m"] == 31 and r["violations"] == 0 and r["kappa_min"] == pytest.approx(-1.75)
+    for d in r["deltas"].values():
+        assert d["inside"] == 1 and d["bf_miss"] == 0 and d["tq_out"] + d["tq_in"] <= 31
+    assert r["bf_above_kappa"] == 0

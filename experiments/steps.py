@@ -3,12 +3,14 @@
   tightness  (graph)                  non-lazy measure: reference curvature, TQ, BM, TLW and BF  Tables 3, 4
   range      (graph, chunk)           non-lazy measure: the attainable range of Theorem 5.2      Table 3
   measures   (graph, measure, chunk)  lazy, idleness 1/2 (Corollary 5.4), degree-biased walk:
-                                      TQ and the attainable range                                Tables 10, 11
+                                      TQ and the attainable range                                Tables 12, 13
   kstar      (graph)                  lazy measure: the attainable range as a stage of Algorithm 1
                                                                                                  after Theorem 5.2
   screening  (network)                lazy measure: Algorithm 1 at ϑ = 0, against full evaluation       Table 5
-  sweep      (network)                non-lazy measure: Algorithm 1 at every threshold in [-2, 1]       Figure 5
-  benchmark  (family, size)           lazy measure: times of full evaluation, TQ, and BF                Figure 4
+  sweep      (network)                non-lazy measure: Algorithm 1 at every threshold in [-2, 1]       Figure 6
+  benchmark  (family, size)           lazy measure: times of full evaluation, TQ, and BF                Figure 5
+  bottleneck (graph)                  non-lazy measure: the over-squashing regime kappa <= -2 + delta,
+                                      on the node-classification benchmarks (graphs.bench_specs)        Table 6
 
 Chunk c of K holds the edges c, c + K, c + 2K, ... (round robin, so the edges at hubs spread over the
 chunks). A task writes results/<step>/<tag>.json, or results/<step>/<tag>/<key>.json and .npz for a chunk,
@@ -171,6 +173,46 @@ def tightness(spec, threads, force=False):
     save("tightness", spec.tag, res, {"edges": ge, "k": k, "num": num, "den": den, "D": D, "tq_lo": ends["tq"][0],
                                       "tq_up": ends["tq"][1], "bm_lo": ends["bm"][0], "tlw_lo": ends["tlw"][0],
                                       "base_up": ends["bm"][1], "bf": bfv})
+    return res
+
+
+# ---------------------------------------------------------------- the over-squashing regime (Table 6)
+BOTTLENECK_DELTAS = (Fraction(1, 4), Fraction(1, 2), Fraction(1))   # kappa <= -2 + delta (Nguyen et al., 2023)
+
+
+def bottleneck(spec, threads, force=False):
+    """Non-lazy measure, on a node-classification benchmark of graphs.bench_specs: for each delta of
+    BOTTLENECK_DELTAS, the edges with kappa <= -2 + delta, the regime in which Nguyen et al. (2023) show that an edge
+    causes over-squashing; those that TQ certifies in it (upper end <= -2 + delta) and out of it (lower end > -2 + delta);
+    and those that BF puts out of it although kappa is in it, which an argument from kappa >= BF would miss. kappa and
+    TQ are decided in integers (TQ on the grid 1/(d_i d_j)); BF, rational with denominator at most d_i d_j gamma_max,
+    with a tolerance of 1e-12. TQ must enclose kappa on every edge."""
+    if done("bottleneck", spec.tag) and not force:
+        return load_json("bottleneck", spec.tag)
+    n, E = graphs.load(spec)
+    g, ge, ip, ix = build(n, E)
+    deg = np.diff(ip)
+    r = orcut.curvature(g, measure=Fraction(0), exact_fraction=True, n_jobs=threads)
+    num, den = r["w1_num"].astype(object), r["w1_den"].astype(object)
+    D = deg[ge[:, 0]].astype(np.int64) * deg[ge[:, 1]].astype(np.int64)
+    o = tq(ip, ix, ge, (1, 0.0, 0), threads)
+    lo, up = snap(o[:, 0], D), snap(o[:, 1], D)
+    bf = orcut.balanced_forman(g, n_jobs=threads)
+    kappa = 1.0 - np.asarray(num, float) / np.asarray(den, float)
+    res = {"name": spec.name, "tag": spec.tag, "n": int(n), "m": int(len(ge)), "dmax": int(deg.max()),
+           "kappa_min": float(kappa.min()), "bf_min": float(bf.min()),
+           "bf_above_kappa": int(np.sum(bf > kappa + 1e-12)), "violations": violations(lo, up, D, num, den),
+           "deltas": {}}
+    Do = D.astype(object)
+    for d in BOTTLENECK_DELTAS:
+        th, c = Fraction(-2) + d, Fraction(3) - d                    # theta = -2 + delta = 1 - c
+        inside = np.array([a * c.denominator >= c.numerator * b for a, b in zip(num, den)], bool)   # W1 >= c
+        tq_in = np.asarray(up.astype(object) * th.denominator <= th.numerator * Do, bool)
+        tq_out = np.asarray(lo.astype(object) * th.denominator > th.numerator * Do, bool)
+        bf_out = bf > float(th) + 1e-12
+        res["deltas"][str(d)] = {"inside": int(inside.sum()), "tq_in": int(tq_in.sum()), "tq_out": int(tq_out.sum()),
+                                 "bf_out": int(bf_out.sum()), "bf_miss": int((bf_out & inside).sum())}
+    save("bottleneck", spec.tag, res, {"edges": ge, "num": num, "den": den, "D": D, "tq_lo": lo, "tq_up": up, "bf": bf})
     return res
 
 

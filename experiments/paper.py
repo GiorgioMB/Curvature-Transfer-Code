@@ -290,7 +290,7 @@ def build():
                      f"between the 1% and 99% quantiles of kappa), SweepTQSpeedMin (smallest measured speedup): "
                      f"results/sweep, {len(sw)} networks")
 
-    # ---- the other measures (after Table 3; Tables 10 and 11)
+    # ---- the other measures (after Table 3; Tables 12 and 13)
     meas = sorted(_all("measures"), key=lambda r: order.get(r["tag"], 999))
     if meas:
         gl, gh, sg = [], [], []
@@ -353,18 +353,55 @@ def build():
 
     ck, cidx, cprob = compute_keys()
     keys.update(ck); index += cidx; problems += cprob
+    _bottleneck(keys, rows, index, problems)
     _hrg(keys, rows, index, problems)
     _limit_curves(keys, index, problems)
     return keys, rows, index, problems
 
 
-# ---- Tables 6 to 9: the hyperbolic random graphs of Section 7 (experiments/hrg.py)
+# ---- Table 6: the over-squashing regime on the node-classification benchmarks (steps.bottleneck)
+def _bottleneck(keys, rows, index, problems):
+    """BottleneckRows and Bottleneck*: Table 6, from results/bottleneck, in the order of graphs.bench_specs; gather
+    refuses to write if TQ misses kappa on an edge."""
+    from . import steps as S
+    res = {r["tag"]: r for r in _all("bottleneck")}
+    rs = [res[s.tag] for s in graphs.bench_specs() if s.tag in res]
+    if not rs:
+        return
+    problems += [f"bottleneck {r['name']}: TQ misses kappa on {r['violations']} edges" for r in rs if r["violations"]]
+    ds = [str(d) for d in S.BOTTLENECK_DELTAS]
+
+    def inside(r, d):
+        return 100 * r["deltas"][d]["inside"] / r["m"]
+
+    def decided(r, d):
+        return 100 * (r["deltas"][d]["tq_in"] + r["deltas"][d]["tq_out"]) / r["m"]
+
+    rows["BottleneckRows"] = "\n".join(
+        f"{r['name']} & {fint(r['m'])} & ${r['kappa_min']:.2f}$ & {f1(100 * r['bf_above_kappa'] / r['m'])} & "
+        + " & ".join(f"{f1(inside(r, d))} & {f1(decided(r, d))}" for d in ds) + " \\\\" for r in rs)
+    keys.update(BottleneckGraphs=str(len(rs)), BottleneckKappaMin=f"{min(r['kappa_min'] for r in rs):.2f}",
+                BottleneckBFAboveMax=f1(max(100 * r["bf_above_kappa"] / r["m"] for r in rs)),
+                BottleneckInQuarterMax=f1(max(inside(r, "1/4") for r in rs)),
+                BottleneckInHalfMax=f1(max(inside(r, "1/2") for r in rs)),
+                BottleneckInOneMax=f1(max(inside(r, "1") for r in rs)),
+                BottleneckDecQuarterMin=f1(min(decided(r, "1/4") for r in rs)),
+                BottleneckDecHalfMin=f1(min(decided(r, "1/2") for r in rs)),
+                BottleneckBFMiss=fint(sum(v["bf_miss"] for r in rs for v in r["deltas"].values())))
+    index.append("BottleneckRows, Bottleneck*: Table 6, results/bottleneck; non-lazy measure; per graph, the edges, the "
+                 "smallest kappa, the share of edges with BF > kappa, and for delta = 1/4, 1/2, 1 the share of edges "
+                 "with kappa <= -2 + delta and the share whose side of -2 + delta TQ decides (%). InQuarterMax etc.: "
+                 "the largest share in the regime; DecQuarterMin etc.: the smallest share TQ decides; BFMiss: the edges, "
+                 "over all graphs and deltas, that BF puts out of the regime although kappa is in it")
+
+
+# ---- Tables 7 to 10: the hyperbolic random graphs of Section 7 (experiments/hrg.py)
 _T_NAMES = {0.0: "Zero", 0.25: "Quarter", 0.5: "Half", 0.75: "ThreeQ", 0.9: "NineT", 1.0: "One"}
 _FRACTIONS = {0.75: "3/4"}
 
 
 def _hrg(keys, rows, index, problems):
-    """The keys of Tables 6 to 9, from results/hrg, hrglimit, range and hrgcheck; none before the classes exist."""
+    """The keys of Tables 7 to 10, from results/hrg, hrglimit, range and hrgcheck; none before the classes exist."""
     cls = {r["tag"]: r for r in _all("hrg")}
     lim = {r["key"]: r for r in _all("hrglimit")}
     rng = {r["tag"]: r for r in _all("range")}
@@ -404,7 +441,7 @@ def _hrg(keys, rows, index, problems):
     def graphs_of(role):
         return [s for s in pool if role in s.roles]
 
-    # Table 6: density at T = 0, alpha = 1 by increasing nu, then alpha = 3/4
+    # Table 7: density at T = 0, alpha = 1 by increasing nu, then alpha = 3/4
     dens = sorted(graphs_of("density"), key=lambda s: (s.alpha != 1, s.nu))
     rows["HRGDensityRows"] = "\n".join(
         (f"$\\nu={s.nu:.4g}$" if s.alpha == 1 else f"$\\alpha={_FRACTIONS.get(s.alpha, f'{s.alpha:g}')}$, $\\nu={s.nu:.4g}$")
@@ -423,7 +460,7 @@ def _hrg(keys, rows, index, problems):
             keys[f"HRGMCSamples{suffix}"] = fnum(min(r["samples"] for r in pts))
             keys[f"HRGLimitSE{suffix}"] = f"{100 * max(max(r['se']) for r in pts):.2g}"
 
-    # Table 7: temperature at the mean degree of T = 0
+    # Table 8: temperature at the mean degree of T = 0
     temp = sorted(graphs_of("temperature"), key=lambda s: s.T)
     lines = []
     for s in temp:
@@ -445,7 +482,7 @@ def _hrg(keys, rows, index, problems):
     if 1.0 in by_T:
         keys.update(HRGTOneR=f"{graphs.T_ONE_R:.2f}", HRGTOneNu=f"{graphs.NU_ONE:.2f}")
 
-    # Table 9: the growth of the mean degree with n at T = 1
+    # Table 10: the growth of the mean degree with n at T = 1
     grow = sorted(graphs_of("growth"), key=lambda s: s.n)
     rows["HRGTOneRows"] = "\n".join(
         f"$n={fnum(s.n)}$ & {f1(cls[s.tag]['mean_degree'])} & {share(cls[s.tag], 'dominated')} & "
@@ -456,7 +493,7 @@ def _hrg(keys, rows, index, problems):
                     HRGTOneDegLarge=f1(b["mean_degree"]), HRGTOneDominatedSmall=share(a, "dominated"),
                     HRGTOneDominatedLarge=share(b, "dominated"))
 
-    # Table 8: the small disk of Table 3 at five temperatures
+    # Table 9: the small disk of Table 3 at five temperatures
     disk = {T: graphs.spec(name) for T, name in graphs.SMALL_DISK.items()}
     disk.update({s.T: s for s in graphs_of("small disk")})
     disk = {T: s for T, s in sorted(disk.items()) if s.tag in cls}
@@ -482,7 +519,7 @@ def _hrg(keys, rows, index, problems):
         keys.update(HRGLargeDiskN=fnum(large[0].n), HRGLargeDiskNu=f"{large[0].nu:g}", HRGLargeDiskR=f"{large[0].R:.1f}")
         keys.update({f"HRGLargeDiskOpen{_T_NAMES[s.T]}": share(cls[s.tag], "open") for s in large})
     keys["HRGUnsolved"] = fint(sum(rng[s.tag]["unsolved"] for s in [*temp, *disk.values()] if s.tag in rng))
-    index.append("HRG*: Tables 6 to 9, experiments/hrg.py. Dominated, visibly closed, open: results/hrg, the classes of "
+    index.append("HRG*: Tables 7 to 10, experiments/hrg.py. Dominated, visibly closed, open: results/hrg, the classes of "
                  "every edge from its local data (shares of all edges, in %); open pairs: the mean over open edges of the "
                  "share of the pairs of U_i x U_j that are open; mean degree: 2m over the vertices with an edge. D_0, "
                  "D_T: results/hrglimit, Monte Carlo over typical edges of the limit model; HRGLimitSE*: the largest "
@@ -640,16 +677,16 @@ def _limit_curves(keys, index, problems):
                  "typical edges per density, the largest standard error (percentage points), and the largest share (%) "
                  "of typical edges left unresolved (more than HRGClosedCap points joined to the lower endpoint), which the shares "
                  "leave out. HRGClosedMaxDev: the largest difference (percentage points), over the native HRGs of "
-                 "Table 6 with alpha = 1, between their share of dominated or visibly closed edges and the simulation at "
+                 "Table 7 with alpha = 1, between their share of dominated or visibly closed edges and the simulation at "
                  "their density. Figure 7: the points curve_* of results/hrglimit (D_0, D_T), the points closed_* of "
-                 "results/hrgclosed, and the classes of the native HRGs of Tables 6 and 7 (results/hrg)")
+                 "results/hrgclosed, and the classes of the native HRGs of Tables 7 and 8 (results/hrg)")
 
 
 def limit_figure():
     """Figure 7: the limit model over the density. Left: D_0 (solid) and D_{1/2} (dashed) for each alpha of
-    hrg.CURVE_ALPHAS, c(alpha) dotted, and the share of dominated edges of the native HRGs of Table 6 (filled) and of
-    Table 7 at T = 1/2 (open). Right, T = 0: the share of dominated or visibly closed edges, simulated in the limit
-    model (solid; hrg.closed_zero), its dominated part D_0 (dash-dot), and that share in the native HRGs of Table 6."""
+    hrg.CURVE_ALPHAS, c(alpha) dotted, and the share of dominated edges of the native HRGs of Table 7 (filled) and of
+    Table 8 at T = 1/2 (open). Right, T = 0: the share of dominated or visibly closed edges, simulated in the limit
+    model (solid; hrg.closed_zero), its dominated part D_0 (dash-dot), and that share in the native HRGs of Table 7."""
     cur, clo = _curves(), _closed()
     if not cur:
         return []
@@ -674,10 +711,10 @@ def limit_figure():
             c = cls[s.tag]
             if s.alpha != a:
                 continue
-            if s.T == 0 and "density" in s.roles:                                        # Table 6
+            if s.T == 0 and "density" in s.roles:                                        # Table 7
                 axes[0].plot(s.nu, 100 * c["dominated"], "o", ms=3.5, color=col)
                 axes[1].plot(s.nu, 100 * (c["dominated"] + c["visibly_closed"]), "o", ms=3.5, color=col)
-            elif s.T == 0.5 and "temperature" in s.roles:                                # Table 7
+            elif s.T == 0.5 and "temperature" in s.roles:                                # Table 8
                 axes[0].plot(s.nu, 100 * c["dominated"], "o", ms=3.5, color=col, mfc="white")
     alphas = [Line2D([], [], color=_CURVE_COLORS[a], lw=1, label=rf"$\alpha={_FRACTIONS.get(a, f'{a:g}')}$")
               for a in H.CURVE_ALPHAS]

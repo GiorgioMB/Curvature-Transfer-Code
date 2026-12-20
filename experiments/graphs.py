@@ -5,7 +5,7 @@ component.
   REGISTRY   the random graphs and real networks of Tables 3 and 4 (and of the paragraph after Theorem 5.2)
   LARGE      the networks of Table 5 and Figure 5, downloaded once into experiments/data/large/
   FAMILIES   the four random families of Figure 4
-  HRG        the hyperbolic random graphs of Tables 6 to 9, with every edge (the theorems of Section 6 count every
+  HRG        the hyperbolic random graphs of Tables 7 to 10, with every edge (the theorems of Section 6 count every
              edge), except the small-disk ones, which are like those of Table 3
 """
 import csv
@@ -370,7 +370,7 @@ def digest(n, E):
 # --------------------------------------------------------------- the hyperbolic random graphs of Section 7
 @dataclass(frozen=True)
 class HRGSpec:
-    """A graph hyperbolic(n, R, alpha, T, seed, zeta) of Tables 6 to 9."""
+    """A graph hyperbolic(n, R, alpha, T, seed, zeta) of Tables 7 to 10."""
     name: str                                     # name in the results
     tag: str                                      # file name in results/
     n: int
@@ -410,9 +410,9 @@ def _hrg7(n=10_000, nu=None, R=None, T=0.0, alpha=1.0, zeta=None, seed=1, whole=
 
 HRG = [
     *[_hrg7(nu=nu, roles=("density", "temperature") if nu == NU0 else ("density",), attainable=nu == NU0)
-      for nu in (1.0, 2.0, NU0, 8.0, 16.0, 65.7)],                                  # Table 6, and T = 0 of Table 7
-    _hrg7(nu=2.0, alpha=0.75, zeta=1.0, seed=3, roles=("density",)),                # Table 6: alpha = 3/4
-    *[_hrg7(nu=nu_at(T), T=T, roles=("temperature",), attainable=True) for T in (0.25, 0.5, 0.75, 0.9)],   # Table 7
+      for nu in (1.0, 2.0, NU0, 8.0, 16.0, 65.7)],                                  # Table 7, and T = 0 of Table 8
+    _hrg7(nu=2.0, alpha=0.75, zeta=1.0, seed=3, roles=("density",)),                # Table 7: alpha = 3/4
+    *[_hrg7(nu=nu_at(T), T=T, roles=("temperature",), attainable=True) for T in (0.25, 0.5, 0.75, 0.9)],   # Table 8
     _hrg7(R=T_ONE_R, T=1.0, roles=("temperature",), attainable=True),
     *[_hrg7(n=n, R=2 * math.log(n / NU_ONE), T=1.0, seed=2, roles=("growth",)) for n in (2_500, 5_000, 10_000, 20_000)],
     *[_hrg7(n=800, R=5.0, T=T, seed=0, whole=False, roles=("small disk",), attainable=True) for T in (0.25, 0.75, 1.0)],
@@ -429,9 +429,27 @@ def hrg_specs(quick=False):
     return list(HRG_QUICK) if quick else HRG + specs(list(SMALL_DISK.values()))
 
 
+# ---------------------------------------------- the node-classification benchmarks of Table 6 (over-squashing)
+def _bench(name, file):
+    return Spec(name, f"bench_{file}", "benchmark", lambda s: edgelist(file))
+
+
+BENCHMARKS = [_bench("Texas", "texas"), _bench("Cornell", "cornell"), _bench("Wisconsin", "wisconsin"),
+              _bench("Chameleon", "chameleon"), _bench("Squirrel", "squirrel"), _bench("Actor", "actor")]
+BENCH_QUICK = {"Texas", "Cora"}
+
+
+def bench_specs(quick=False):
+    """The node-classification benchmarks of the curvature-based rewiring of Topping et al. (2022), as Tori et al. (2025)
+    use them: the six graphs of BENCHMARKS (experiments/data/make_benchmarks.py) and the Planetoid graphs of REGISTRY,
+    which are the same components."""
+    out = BENCHMARKS + [s for s in REGISTRY if s.tag in ("real_cora", "real_citeseer", "real_pubmed")]
+    return [s for s in out if not quick or s.name in BENCH_QUICK]
+
+
 def spec(tag):
-    """The entry of REGISTRY or HRG with this tag or name."""
-    for s in REGISTRY + HRG + HRG_QUICK:
+    """The entry of REGISTRY, BENCHMARKS or HRG with this tag or name."""
+    for s in REGISTRY + BENCHMARKS + HRG + HRG_QUICK:
         if tag in (s.tag, s.name):
             return s
     raise SystemExit(f"unknown graph: {tag}")

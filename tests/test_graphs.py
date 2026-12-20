@@ -199,3 +199,16 @@ def test_pinned_graphs():
             n, E = G.largest_component(*G.FAMILIES[f](size, 0))
             got[f"{f}({size})"] = (n, len(E), digest(n, E))
     assert got == PINNED
+
+
+def test_benchmarks():
+    """The node-classification benchmarks of Table 6: the components of Topping et al. (2022), with the node counts that
+    Tori et al. (2025) report, and the Planetoid components of REGISTRY."""
+    nodes = {"Texas": 135, "Cornell": 140, "Wisconsin": 184, "Chameleon": 832, "Squirrel": 2186, "Actor": 4388,
+             "Cora": 2485, "CiteSeer": 2120, "PubMed": 19717}
+    specs = G.bench_specs()
+    assert [s.name for s in specs] == list(nodes)
+    for s in specs:
+        n, E = G.load(s)
+        assert n == nodes[s.name] and len(E) > 0 and G.spec(s.tag) is s
+    assert {s.name for s in G.bench_specs(quick=True)} == G.BENCH_QUICK
