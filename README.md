@@ -1,8 +1,5 @@
 # Local Limits and Fast Bounds for Ollivier–Ricci Curvature: code of the experiments
 
-> **Coming from the NeurIPS 2026 GDDL poster (*Scalable Graph Curvature*)?**
-> The paper has grown since the workshop deadline. This branch holds the code for the upcoming v7 of [arXiv:2603.13535](https://arxiv.org/abs/2603.13535) (currently v6, *From Proxy to Certificate*); earlier versions are in the git history. You can also try the local-data bounds interactively in your browser at [giorgiomb.github.io/projects/local-data](https://giorgiomb.github.io/projects/local-data/).
-
 Code of the experiments (Section 7) of
 
 > Giorgio Micaletto and Tebe Nigrelli. *Local Limits and Fast Bounds for Ollivier–Ricci Curvature.* 2026.
