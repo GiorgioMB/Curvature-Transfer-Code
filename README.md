@@ -2,7 +2,7 @@
 
 Code of the experiments (Section 7) of
 
-> Giorgio Micaletto and Tebe Nigrelli. *Local Limits and Fast Bounds for Ollivier–Ricci Curvature.* 2026.
+> Giorgio Micaletto and Tebe Nigrelli. *Local Limits and Fast Bounds for Ollivier–Ricci Curvature.* 2026. [arXiv:2603.13535](https://arxiv.org/abs/2603.13535)
 
 The library `tqbound` computes TQ, the bound of Theorem 5.3, for one-step measures; the attainable range of
 Theorem 5.2; and the baselines BM (Bhattacharya and Mukherjee) and TLW (Tian, Lubberts and Weber), whose theorems
@@ -123,3 +123,19 @@ run of the commit that the paper pins.
 | `main.py`, `slurm/` | planning, running, and gathering the tasks |
 | `tests/test_tq.py`, `tests/test_graphs.py` | checks against orcut; seeded generators, the models they sample, pinned graphs |
 | `tests/test_hrg.py` | classes against their definitions, Lemma 6.1, the limit model, pinned hyperbolic random graphs |
+
+## Citation
+
+If you use this code, please cite the paper:
+
+```bibtex
+@misc{micaletto2026locallimitsfastbounds,
+      title={Local Limits and Fast Bounds for Ollivier-Ricci Curvature},
+      author={Giorgio Micaletto and Tebe Nigrelli},
+      year={2026},
+      eprint={2603.13535},
+      archivePrefix={arXiv},
+      primaryClass={stat.CO},
+      url={https://arxiv.org/abs/2603.13535},
+}
+```
