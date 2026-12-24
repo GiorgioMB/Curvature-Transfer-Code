@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper."
+type: software
+title: "Local Limits and Fast Bounds for Ollivier-Ricci Curvature: code of the experiments"
+authors:
+  - family-names: Micaletto
+    given-names: Giorgio
+  - family-names: Nigrelli
+    given-names: Tebe
+repository-code: "https://github.com/GiorgioMB/Curvature-Transfer-Code"
+license: MIT
+preferred-citation:
+  type: generic
+  title: "Local Limits and Fast Bounds for Ollivier-Ricci Curvature"
+  authors:
+    - family-names: Micaletto
+      given-names: Giorgio
+    - family-names: Nigrelli
+      given-names: Tebe
+  year: 2026
+  doi: 10.48550/arXiv.2603.13535
+  url: "https://arxiv.org/abs/2603.13535"
+  identifiers:
+    - type: other
+      value: "arXiv:2603.13535"
+      description: "arXiv identifier"
